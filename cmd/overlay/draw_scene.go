@@ -1,0 +1,623 @@
+package main
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"math"
+	"strings"
+
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+
+	"wyoloservice2_tower/pkg/state"
+)
+
+type hitRect struct {
+	id     string
+	x, y   float32
+	w, h   float32
+	action func()
+}
+
+type confettiDot struct {
+	x, y   float64
+	vx, vy float64
+	col    color.RGBA
+}
+
+var (
+	colGlass     = color.RGBA{17, 24, 39, 175}
+	colSurface   = color.RGBA{30, 41, 59, 190}
+	colShadow    = color.RGBA{0, 0, 0, 75}
+	colGold      = color.RGBA{250, 204, 21, 255}
+	colEmerald   = color.RGBA{16, 185, 129, 255}
+	colAmber     = color.RGBA{245, 158, 11, 255}
+	colCrimson   = color.RGBA{239, 68, 68, 255}
+	colCyan      = color.RGBA{56, 189, 248, 255}
+	colPurple    = color.RGBA{168, 85, 247, 255}
+	colText      = color.RGBA{248, 250, 252, 255}
+	colMuted     = color.RGBA{148, 163, 184, 255}
+	colDarkSlate = color.RGBA{15, 23, 42, 255}
+)
+
+func (g *OverlayApp) addHit(id string, x, y, w, h float32, fn func()) {
+	g.hits = append(g.hits, hitRect{id: id, x: x, y: y, w: w, h: h, action: fn})
+}
+
+func (g *OverlayApp) checkHoverTip(x, y, w, h float32, tip string) {
+	cx, cy := ebiten.CursorPosition()
+	if float32(cx) >= x && float32(cx) <= x+w && float32(cy) >= y && float32(cy) <= y+h {
+		g.hoverTip = tip
+	}
+}
+
+func (g *OverlayApp) drawText(screen *ebiten.Image, s string, x, y, size float64, col color.Color) {
+	if g.fontSource == nil || s == "" {
+		return
+	}
+	op := &text.DrawOptions{}
+	op.GeoM.Translate(x, y)
+	op.ColorScale.ScaleWithColor(col)
+	text.Draw(screen, s, &text.GoTextFace{
+		Source: g.fontSource,
+		Size:   size,
+	}, op)
+}
+
+func fillRoundedRect(screen *ebiten.Image, x, y, w, h, r float32, col color.Color) {
+	if r > w/2 {
+		r = w / 2
+	}
+	if r > h/2 {
+		r = h / 2
+	}
+	var p vector.Path
+	p.MoveTo(x+r, y)
+	p.LineTo(x+w-r, y)
+	p.ArcTo(x+w, y, x+w, y+r, r)
+	p.LineTo(x+w, y+h-r)
+	p.ArcTo(x+w, y+h, x+w-r, y+h, r)
+	p.LineTo(x+r, y+h)
+	p.ArcTo(x, y+h, x, y+h-r, r)
+	p.LineTo(x, y+r)
+	p.ArcTo(x, y, x+r, y, r)
+	p.Close()
+
+	vs, is := p.AppendVerticesAndIndicesForFilling(nil, nil)
+	r8, g8, b8, a8 := col.RGBA()
+	rf := float32(r8) / 0xffff
+	gf := float32(g8) / 0xffff
+	bf := float32(b8) / 0xffff
+	af := float32(a8) / 0xffff
+	for i := range vs {
+		vs[i].ColorR = rf
+		vs[i].ColorG = gf
+		vs[i].ColorB = bf
+		vs[i].ColorA = af
+	}
+	op := &ebiten.DrawTrianglesOptions{AntiAlias: true}
+	screen.DrawTriangles(vs, is, whiteSubImage, op)
+}
+
+var whiteSubImage = func() *ebiten.Image {
+	img := ebiten.NewImage(3, 3)
+	img.Fill(color.White)
+	return img
+}()
+
+// DrawScene renders ONLY the floating building construction metaphor over a 100% transparent background.
+// When no training has been sent in this session, only a discreet floating badge is shown.
+func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
+	g.hits = g.hits[:0]
+	g.hoverTip = ""
+	snap := g.getSnapshot()
+
+	if snap.DiscreteMode {
+		g.drawDiscretePill(screen, snap)
+		return
+	}
+
+	var active *state.BuildingSnapshot
+	if len(snap.Buildings) > 0 {
+		idx := snap.ActiveIdx
+		if idx < 0 || idx >= len(snap.Buildings) {
+			idx = len(snap.Buildings) - 1
+		}
+		active = &snap.Buildings[idx]
+	}
+
+	// Idle state: no window, no old trainings — just a sleek floating badge at bottom-right.
+	if active == nil {
+		bx := float32(g.screenW) - 138
+		by := float32(g.screenH) - 46
+		fillRoundedRect(screen, bx+1, by+2, 126, 34, 17, colShadow)
+		fillRoundedRect(screen, bx, by, 126, 34, 17, colGlass)
+		if g.nfIcon != nil {
+			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+			bw, bh := g.nfIcon.Bounds().Dx(), g.nfIcon.Bounds().Dy()
+			scale := 20.0 / float64(maxInt(bw, bh))
+			op.GeoM.Scale(scale, scale)
+			op.GeoM.Translate(float64(bx+8), float64(by+7))
+			screen.DrawImage(g.nfIcon, op)
+		}
+		g.drawText(screen, "+ Train", float64(bx+38), float64(by+10), 11, colCyan)
+		g.addHit("train_idle", bx+32, by, 94, 34, func() {
+			go g.pickAndSubmitYAML()
+		})
+		if g.menu != nil {
+			g.drawFloatingMenu(screen)
+		}
+		return
+	}
+
+	// Active/Inaugurated building floating directly on the transparent desktop (NO outer window card)
+	bldW := float32(216)
+	bldX := (float32(g.screenW) - bldW) / 2
+	baseY := float32(g.screenH) - 54
+
+	visibleFloors := len(active.Floors)
+	if visibleFloors < 1 {
+		visibleFloors = 1
+	}
+	if visibleFloors > 5 {
+		visibleFloors = 5
+	}
+	floorH := float32(50)
+
+	// Draw floors bottom-up: never draw/build floor N until floor N-1 is completely finished (including balcony)
+	startIdx := g.floorOffset
+	if len(active.Floors) <= visibleFloors {
+		startIdx = 0
+	} else if startIdx+visibleFloors > len(active.Floors) {
+		startIdx = len(active.Floors) - visibleFloors
+	}
+	builtHeight := 0
+	for vi := 0; vi < visibleFloors && startIdx+vi < len(active.Floors); vi++ {
+		fi := startIdx + vi
+		if fi > 0 && active.Floors[fi-1].Phase != state.PhaseCompleted {
+			break
+		}
+		fl := active.Floors[fi]
+		fy := baseY - float32(vi+1)*(floorH+4)
+		g.drawFloor(screen, active, fl, bldX, fy, bldW, floorH)
+		builtHeight = vi + 1
+	}
+	if builtHeight == 0 {
+		builtHeight = 1
+	}
+
+	roofY := baseY - float32(builtHeight)*(floorH+4)
+
+	// Sleek modern elevator shaft (▲ / ▼) when > 5 trials
+	if len(active.Floors) > 5 {
+		lx := bldX + bldW + 6
+		shaftH := float32(visibleFloors)*(floorH+4) - 4
+		fillRoundedRect(screen, lx+6, roofY+18, 2, shaftH-36, 1, colSurface)
+
+		fillRoundedRect(screen, lx, roofY, 16, 16, 5, colGlass)
+		g.drawText(screen, "▲", float64(lx+3.5), float64(roofY+2), 8.5, colCyan)
+		g.addHit("lift_up", lx, roofY, 16, 16, func() { g.scrollFloors(1, len(active.Floors)) })
+
+		dnY := baseY - 20
+		fillRoundedRect(screen, lx, dnY, 16, 16, 5, colGlass)
+		g.drawText(screen, "▼", float64(lx+3.5), float64(dnY+2), 8.5, colCyan)
+		g.addHit("lift_dn", lx, dnY, 16, 16, func() { g.scrollFloors(-1, len(active.Floors)) })
+	}
+
+	// Rooftop: Sleek 3D Tower Crane during construction OR NeuralForge emblem when Inaugurated
+	if active.Phase == state.PhaseCompleted {
+		pedW := float32(52)
+		fillRoundedRect(screen, bldX+bldW/2-pedW/2, roofY-6, pedW, 6, 3, colSurface)
+		if g.nfIcon != nil {
+			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+			bw, bh := g.nfIcon.Bounds().Dx(), g.nfIcon.Bounds().Dy()
+			scale := 34.0 / float64(maxInt(bw, bh))
+			op.GeoM.Scale(scale, scale)
+			op.GeoM.Translate(float64(bldX+bldW/2-17), float64(roofY-44))
+			screen.DrawImage(g.nfIcon, op)
+		}
+	} else {
+		// 3D isometric 4-frame animated tower crane (picks up glass panel, carries, lowers)
+		craneX := bldX + bldW - 48
+		if g.craneSheetImg != nil {
+			craneFrame := int(g.elapsed * 0.72)
+			drawSpriteFrame(screen, g.craneSheetImg, craneFrame, 4, craneX, roofY-70, 74, false)
+		} else {
+			craneBob := float32(math.Sin(g.elapsed*0.9) * 1.5)
+			drawSprite(screen, g.craneImg, craneX, roofY-62+craneBob, 68)
+		}
+	}
+
+	// Floating compact study label above roof (no window box)
+	lblY := roofY - 68
+	if active.Phase != state.PhaseCompleted {
+		lblY = roofY - 62
+	}
+	if lblY < 6 {
+		lblY = 6
+	}
+	studyTitle := active.StudyName
+	if len(studyTitle) > 18 {
+		studyTitle = studyTitle[:17] + "…"
+	}
+	fillRoundedRect(screen, bldX, lblY, bldW, 22, 11, colGlass)
+	dotCol := colAmber
+	stepTxt := "Cola"
+	switch active.Phase {
+	case state.PhaseCompleted:
+		dotCol = colEmerald
+		stepTxt = "Listo"
+	case state.PhaseFailed:
+		dotCol = colCrimson
+		stepTxt = "Error"
+	case state.PhaseEDA:
+		dotCol = colAmber
+		stepTxt = "EDA"
+	case state.PhaseTraining:
+		dotCol = colCyan
+		stepTxt = fmt.Sprintf("Ep %d/%d", active.ActiveEpoch, maxInt(1, active.TotalEpochs))
+	case state.PhaseForensics:
+		dotCol = colPurple
+		stepTxt = "XAI/LLM"
+	}
+	if len(studyTitle) > 13 {
+		studyTitle = studyTitle[:12] + "…"
+	}
+	vector.DrawFilledCircle(screen, bldX+12, lblY+11, 3.5, dotCol, true)
+	g.drawText(screen, studyTitle, float64(bldX+20), float64(lblY+5), 9.5, colText)
+	fillRoundedRect(screen, bldX+bldW-74, lblY+3, 46, 16, 8, color.RGBA{dotCol.R, dotCol.G, dotCol.B, 42})
+	g.drawText(screen, stepTxt, float64(bldX+bldW-68), float64(lblY+5), 8.5, dotCol)
+	menuX := bldX + bldW - 22
+	g.drawText(screen, "•••", float64(menuX), float64(lblY+5), 9, colMuted)
+	g.addHit("more_menu", menuX-4, lblY, 26, 22, func() {
+		g.openTowerActionsMenu(active, snap, menuX, lblY+26)
+	})
+
+	// Sleek EDA Foundation Slab directly under the building
+	edaCol := colMuted
+	edaText := "EDA · Pending"
+	if active.EdaVerdict != "" {
+		upper := strings.ToUpper(active.EdaVerdict)
+		switch {
+		case strings.Contains(upper, "CRIT") || strings.Contains(upper, "CRÍT"):
+			edaCol = colCrimson
+			edaText = "EDA · Critical"
+		case strings.Contains(upper, "OBSERV"):
+			edaCol = colAmber
+			edaText = "EDA · Review"
+		case strings.Contains(upper, "APTO"):
+			edaCol = colEmerald
+			edaText = "EDA · Ready"
+		default:
+			edaCol = colAmber
+			edaText = "EDA · " + active.EdaVerdict
+		}
+	}
+	fillRoundedRect(screen, bldX-6, baseY+2, bldW+12, 18, 6, colGlass)
+	fillRoundedRect(screen, bldX-6, baseY+2, 4, 18, 2, edaCol)
+	g.drawText(screen, edaText, float64(bldX+4), float64(baseY+5), 9.5, colText)
+	g.checkHoverTip(bldX-6, baseY+2, bldW+12, 18, edaText+" · Click to open EDA PDF")
+	if active.Artifacts.EdaPDF != "" {
+		g.addHit("eda_pdf", bldX-6, baseY+2, bldW+12, 18, func() {
+			g.openMLflowArtifact(active.MLflowRunID, active.Artifacts.EdaPDF)
+		})
+	}
+
+	// Compact floating + Train pill AND Architect's Blueprint Table ('w' + project name) below foundation
+	btnY := baseY + 24
+	fillRoundedRect(screen, bldX-6, btnY, 64, 22, 11, colGlass)
+	g.drawText(screen, "+ Train", float64(bldX+9), float64(btnY+5), 9.5, colCyan)
+	g.addHit("train_btn", bldX-6, btnY, 64, 22, func() {
+		go g.pickAndSubmitYAML()
+	})
+
+	// 3D Blueprint Table sprite + project pill below foundation
+	tblX := bldX + 64
+	tblW := bldW + 12 - 70
+	drawSprite(screen, g.tableImg, tblX, btnY-6, 28)
+	fillRoundedRect(screen, tblX+30, btnY, tblW-30, 22, 11, colGlass)
+	projShort := active.StudyName
+	if len(projShort) > 12 {
+		projShort = projShort[:11] + "…"
+	}
+	g.drawText(screen, "w · "+projShort, float64(tblX+38), float64(btnY+5), 8.5, colText)
+	g.checkHoverTip(tblX, btnY-6, tblW, 28, "Blueprints & Reports · Click to open")
+	g.addHit("blueprint_tbl", tblX, btnY-6, tblW, 28, func() {
+		g.openTowerActionsMenu(active, snap, tblX, btnY-80)
+	})
+
+	// Animated construction crew, wheelbarrow, excavator & rising smoke/dust puffs on site
+	if active.Phase == state.PhaseEDA || active.Phase == state.PhaseQueued {
+		g.drawModernExcavator(screen, bldX+bldW-42, baseY, g.elapsed)
+		g.drawModernWorker(screen, bldX+16, baseY, colCyan, 1.2)
+		g.drawSmokePuffs(screen, bldX+bldW-18, baseY-8, color.RGBA{203, 213, 225, 110}, 5)
+	} else if active.Phase == state.PhaseTraining {
+		if g.wheelbarrowSheetImg != nil {
+			wbX := bldX + 4 + float32(math.Mod(g.elapsed*18.0, float64(bldW-64)))
+			wbFrame := int(g.elapsed * 5.0)
+			drawSpriteFrame(screen, g.wheelbarrowSheetImg, wbFrame, 4, wbX, baseY-38, 46, false)
+		} else {
+			walkX := bldX + 28 + float32(math.Sin(g.elapsed*0.75)*16.0)
+			g.drawModernWorker(screen, walkX, baseY, colEmerald, 2.1)
+		}
+		g.drawSmokePuffs(screen, bldX+bldW-28, roofY-2, color.RGBA{226, 232, 240, 125}, 6)
+	} else if active.Phase == state.PhaseForensics {
+		walkX := bldX + 28 + float32(math.Sin(g.elapsed*0.75)*16.0)
+		g.drawModernWorker(screen, walkX, baseY, colPurple, 2.1)
+		g.drawSmokePuffs(screen, bldX+bldW/2, roofY-2, color.RGBA{168, 85, 247, 110}, 5)
+	}
+
+	// Smooth Delivery Truck sprite when order arrives from VS Code / CLI
+	if active.OrderTruck.Active {
+		tx := bldX - 28 + float32(active.OrderTruck.Progress)*(bldW-16)
+		ty := baseY - 36
+		drawSprite(screen, g.truckImg, tx, ty, 54)
+	}
+
+	// Subtle celebratory particles when inaugurated
+	for _, c := range g.confetti {
+		if c.y >= float64(lblY) && c.y <= float64(baseY) {
+			vector.DrawFilledCircle(screen, float32(c.x), float32(c.y), 2.2, c.col, true)
+		}
+	}
+
+	if g.menu != nil {
+		g.drawFloatingMenu(screen)
+	} else if g.hoverTip != "" {
+		cx, cy := ebiten.CursorPosition()
+		tw := float32(len(g.hoverTip)*5 + 16)
+		if tw > float32(g.screenW-16) {
+			tw = float32(g.screenW - 16)
+		}
+		tx := float32(cx) - tw/2
+		if tx < 6 {
+			tx = 6
+		}
+		if tx+tw > float32(g.screenW-6) {
+			tx = float32(g.screenW) - tw - 6
+		}
+		ty := float32(cy) - 24
+		if ty < 6 {
+			ty = float32(cy) + 14
+		}
+		fillRoundedRect(screen, tx, ty, tw, 18, 6, colDarkSlate)
+		g.drawText(screen, g.hoverTip, float64(tx+7), float64(ty+4), 8.5, colText)
+	}
+}
+
+func (g *OverlayApp) drawFloor(screen *ebiten.Image, b *state.BuildingSnapshot, fl state.FloorState, x, y, w, h float32) {
+	accent := colCyan
+	switch b.TaskType {
+	case "segment":
+		accent = colPurple
+	case "classify":
+		accent = colEmerald
+	}
+	if fl.IsChampion {
+		accent = colGold
+	}
+
+	prog := float32(fl.Epoch) / float32(maxInt(1, fl.TotalEpochs))
+	if fl.Phase == state.PhaseCompleted {
+		prog = 1.0
+	}
+	if prog > 1.0 {
+		prog = 1.0
+	}
+
+	// 3D Isometric Architectural Floor Sprites (Columns -> Mid-Construction -> Completed with Glass Balcony)
+	var floorImg *ebiten.Image
+	switch {
+	case fl.Phase == state.PhaseCompleted:
+		floorImg = g.floorDoneImg
+	case fl.Phase == state.PhaseForensics || prog >= 0.45:
+		floorImg = g.floorBuildImg
+	default:
+		floorImg = g.floorColsImg
+	}
+	if floorImg != nil {
+		bw, bh := floorImg.Bounds().Dx(), floorImg.Bounds().Dy()
+		if bw > 0 && bh > 0 {
+			scale := float64(w) / float64(bw)
+			dh := float32(float64(bh) * scale)
+			dy := y + h - dh + 6
+			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+			op.GeoM.Scale(scale, scale)
+			op.GeoM.Translate(float64(x), float64(dy))
+			screen.DrawImage(floorImg, op)
+		}
+	}
+
+	// Compact floating label badge for this floor
+	title := fmt.Sprintf("T%d", fl.TrialNumber)
+	if fl.Score > 0 {
+		title = fmt.Sprintf("T%d · %.2f", fl.TrialNumber, fl.Score)
+	} else {
+		title = fmt.Sprintf("T%d · %d/%d", fl.TrialNumber, fl.Epoch, fl.TotalEpochs)
+	}
+	badgeW := float32(len(title)*5 + 14)
+	fillRoundedRect(screen, x+4, y+4, badgeW, 15, 7, color.RGBA{15, 23, 42, 185})
+	g.drawText(screen, title, float64(x+10), float64(y+6), 8.5, accent)
+
+	tip := fmt.Sprintf("Trial %d · %s · %s", fl.TrialNumber, b.TaskType, title)
+	if b.WorkerHost != "" {
+		tip = fmt.Sprintf("%s · %s", tip, b.WorkerHost)
+	}
+	g.checkHoverTip(x, y, w, h, tip)
+
+	if fl.Phase == state.PhaseTraining || fl.Phase == state.PhaseQueued {
+		g.drawModernWorker(screen, x+w-20, y+h, colAmber, float64(fl.TrialNumber))
+	} else if fl.Phase == state.PhaseForensics {
+		g.drawModernWorker(screen, x+w-20, y+h, colPurple, 1.5)
+	}
+
+	if fl.Phase == state.PhaseCompleted {
+		bx, by := x+w-20, y+h-18
+		fillRoundedRect(screen, bx, by, 15, 13, 4, color.RGBA{16, 185, 129, 75})
+		g.drawText(screen, "↗", float64(bx+3.5), float64(by+1), 9, colEmerald)
+		flCopy := fl
+		g.addHit(fmt.Sprintf("brief_%d", fl.TrialNumber), bx, by, 15, 13, func() {
+			g.openFloorBriefcaseMenu(b, flCopy, bx, by)
+		})
+	}
+}
+
+func (g *OverlayApp) openTowerActionsMenu(active *state.BuildingSnapshot, snap state.TowerSnapshot, x, y float32) {
+	items := []menuItem{
+		{label: "+ Launch Training YAML", onClick: func() { go g.pickAndSubmitYAML() }},
+	}
+	if active != nil {
+		if active.Artifacts.EdaPDF != "" {
+			items = append(items, menuItem{label: "Open EDA Report (PDF)", onClick: func() { g.openMLflowArtifact(active.MLflowRunID, active.Artifacts.EdaPDF) }})
+		}
+		if active.Artifacts.TrainReportPDF != "" {
+			items = append(items, menuItem{label: "Open Training Report (PDF)", onClick: func() { g.openMLflowArtifact(active.MLflowRunID, active.Artifacts.TrainReportPDF) }})
+		}
+		if active.MLflowURL != "" {
+			items = append(items, menuItem{label: "Open in MLflow", onClick: func() { openBrowserURL(active.MLflowURL) }})
+		}
+	}
+	if len(snap.Buildings) > 1 {
+		for i, b := range snap.Buildings {
+			idx := i
+			name := b.StudyName
+			if len(name) > 18 {
+				name = name[:17] + "…"
+			}
+			items = append(items, menuItem{
+				label:   fmt.Sprintf("Switch: %s", name),
+				onClick: func() { g.selectBuilding(idx) },
+			})
+		}
+	}
+	items = append(items, menuItem{label: "Compact Pill Mode", onClick: func() { g.toggleDiscrete() }})
+	g.menu = &floatingMenu{title: "NeuralForge Tower", x: x, y: y, items: items}
+}
+
+func (g *OverlayApp) drawDiscretePill(screen *ebiten.Image, snap state.TowerSnapshot) {
+	px, py := float32(8), float32(8)
+	pw, ph := float32(220), float32(34)
+	fillRoundedRect(screen, px+1, py+2, pw, ph, 17, colShadow)
+	fillRoundedRect(screen, px, py, pw, ph, 17, colGlass)
+	vector.DrawFilledCircle(screen, px+15, py+17, 4, colEmerald, true)
+	txt := "wTower · Ready"
+	if len(snap.Buildings) > 0 {
+		b := snap.Buildings[0]
+		txt = fmt.Sprintf("%s · %.2f", b.StudyName, b.BestValue)
+		if len(txt) > 22 {
+			txt = txt[:21] + "…"
+		}
+	}
+	g.drawText(screen, txt, float64(px+26), float64(py+10), 10.5, colText)
+	g.addHit("expand", px, py, pw, ph, func() { g.toggleDiscrete() })
+}
+
+func (g *OverlayApp) drawFloatingMenu(screen *ebiten.Image) {
+	m := g.menu
+	mw := float32(196)
+	mh := float32(28 + len(m.items)*24)
+	mx := float32(g.screenW) - mw - 14
+	my := float32(38)
+	if my+mh > float32(g.screenH-8) {
+		my = float32(g.screenH) - mh - 8
+	}
+	fillRoundedRect(screen, mx+2, my+3, mw, mh, 10, colShadow)
+	fillRoundedRect(screen, mx, my, mw, mh, 10, colDarkSlate)
+	g.drawText(screen, m.title, float64(mx+10), float64(my+7), 10, colCyan)
+	for i, it := range m.items {
+		iy := my + 24 + float32(i*24)
+		fillRoundedRect(screen, mx+6, iy, mw-12, 20, 6, colSurface)
+		g.drawText(screen, it.label, float64(mx+12), float64(iy+4), 9.5, colText)
+		itemCopy := it
+		g.addHit(fmt.Sprintf("menu_%d", i), mx+6, iy, mw-12, 20, func() {
+			itemCopy.onClick()
+			g.menu = nil
+		})
+	}
+}
+
+func drawSprite(screen, img *ebiten.Image, x, y, targetW float32) {
+	if img == nil {
+		return
+	}
+	bw, bh := img.Bounds().Dx(), img.Bounds().Dy()
+	if bw <= 0 || bh <= 0 {
+		return
+	}
+	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+	scale := float64(targetW) / float64(bw)
+	op.GeoM.Scale(scale, scale)
+	op.GeoM.Translate(float64(x), float64(y))
+	screen.DrawImage(img, op)
+}
+
+func drawSpriteFrame(screen, sheet *ebiten.Image, frameIdx, totalFrames int, x, y, targetW float32, flipX bool) {
+	if sheet == nil || totalFrames <= 0 {
+		return
+	}
+	sw, sh := sheet.Bounds().Dx(), sheet.Bounds().Dy()
+	cw := sw / totalFrames
+	if cw <= 0 || sh <= 0 {
+		return
+	}
+	idx := ((frameIdx % totalFrames) + totalFrames) % totalFrames
+	sub := sheet.SubImage(image.Rect(idx*cw, 0, (idx+1)*cw, sh)).(*ebiten.Image)
+	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+	scale := float64(targetW) / float64(cw)
+	if flipX {
+		op.GeoM.Scale(-scale, scale)
+		op.GeoM.Translate(float64(x+targetW), float64(y))
+	} else {
+		op.GeoM.Scale(scale, scale)
+		op.GeoM.Translate(float64(x), float64(y))
+	}
+	screen.DrawImage(sub, op)
+}
+
+func (g *OverlayApp) drawModernWorker(screen *ebiten.Image, cx, groundY float32, vestCol color.RGBA, phaseOffset float64) {
+	if g.workerSheetImg != nil {
+		frameIdx := int(g.elapsed*5.0 + phaseOffset)
+		flip := vestCol == colEmerald || vestCol == colPurple
+		drawSpriteFrame(screen, g.workerSheetImg, frameIdx, 4, cx-21, groundY-42, 42, flip)
+		return
+	}
+	drawSprite(screen, g.worker1Img, cx-18, groundY-44, 36)
+}
+
+func (g *OverlayApp) drawModernExcavator(screen *ebiten.Image, x, groundY float32, t float64) {
+	if g.excavatorSheetImg != nil {
+		frameIdx := int(t * 3.5)
+		drawSpriteFrame(screen, g.excavatorSheetImg, frameIdx, 4, x-12, groundY-44, 52, false)
+		return
+	}
+	drawSprite(screen, g.excavatorImg, x-10, groundY-34, 48)
+}
+
+func (g *OverlayApp) drawSmokePuffs(screen *ebiten.Image, originX, originY float32, baseCol color.RGBA, count int) {
+	if g.smokeImg == nil {
+		return
+	}
+	bw := float64(g.smokeImg.Bounds().Dx())
+	for i := 0; i < count; i++ {
+		life := math.Mod(g.elapsed*0.45+float64(i)/float64(count), 1.0)
+		px := float64(originX) + math.Sin(g.elapsed*1.8+float64(i)*1.7)*7.0 + life*10.0
+		py := float64(originY) - life*34.0
+		targetW := 14.0 + life*22.0
+		scale := targetW / bw
+		alpha := float32(1.0-life) * (float32(baseCol.A) / 255.0)
+		op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+		op.GeoM.Scale(scale, scale)
+		op.GeoM.Translate(px-targetW/2, py-targetW/2)
+		op.ColorScale.Scale(float32(baseCol.R)/255.0*alpha, float32(baseCol.G)/255.0*alpha, float32(baseCol.B)/255.0*alpha, alpha)
+		screen.DrawImage(g.smokeImg, op)
+	}
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
