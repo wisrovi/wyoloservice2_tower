@@ -1,1 +1,35 @@
-# wyoloservice2_tower
+# NeuralForge Tower (`wyoloservice2_tower`)
+
+**NeuralForge Tower (`wTower`)** is a standalone, cross-platform desktop companion and smart training dispatcher for the **NeuralForge AI (`train_service2`)** ecosystem. It visualizes distributed vision training studies (`detect`, `segment`, `classify`) as a multi-floor building under construction—without stealing IDE focus or requiring VS Code to remain open.
+
+## Key Technologies and Libraries
+- **Go 1.22 (`cmd/wtower`, `pkg/*`):** Standalone host daemon, local HTTP/WebSocket gateway (`127.0.0.1:48731`), Kubernetes Control Server API client (`32442`), and MLflow artifact client (`23435`).
+- **Ebiten v2 (`cmd/overlay`):** Hardware-accelerated 2D click-through transparent desktop overlay (`SetWindowMousePassthrough`) with X11/Win32 non-focus click/drag detection.
+- **Gorilla WebSocket (`github.com/gorilla/websocket`):** Real-time snapshot streaming between `wtower` and the embedded overlay binary (`//go:embed embed_overlay.bin`).
+- **Cloudflare CDN (`cloudflare-cdn/`):** Lightweight binary distribution with SHA-256 verification (`version.json`) for `wyoloservice2_extension`.
+- **Docker (`golang:1.22`):** Containerized unit testing (`run_tests.sh`), coverage reporting (`coverage.sh`), and cross-compilation (`docker/Dockerfile.builder`).
+
+## Architecture Overview
+
+```mermaid
+flowchart LR
+    VSC[wyoloservice2_extension] -->|POST /train or /watch| WT[wtower Host Daemon :48731]
+    WT -->|POST /train & GET /study| API[NeuralForge K8s API :32442]
+    WT -->|Artifacts & Best Record| MLF[MLflow Server :23435]
+    WT <-->|WebSocket TowerSnapshot| OV[Ebiten Overlay wTower]
+    WT -.->|Optional Productivity Events| WPK[wpokemon Local Hook]
+```
+
+## Running Unit Tests (Docker)
+
+All unit tests run inside a Docker container:
+
+```bash
+bash run_tests.sh
+bash coverage.sh
+```
+
+## Changelog
+
+### Version 0.1.0 - 2026-12-21
+- Initial standalone Go host daemon, NeuralForge API + MLflow clients, state machine, Ebiten building overlay, and Cloudflare CDN manifest.
