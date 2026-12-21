@@ -176,8 +176,11 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 	builtHeight := 0
 	for vi := 0; vi < visibleFloors && startIdx+vi < len(active.Floors); vi++ {
 		fi := startIdx + vi
-		if fi > 0 && active.Floors[fi-1].Phase != state.PhaseCompleted {
-			break
+		if fi > 0 {
+			prevKey := fmt.Sprintf("%s:%d", active.StudyID, active.Floors[fi-1].TrialNumber)
+			if active.Floors[fi-1].Phase != state.PhaseCompleted || g.floorAnim[prevKey] < 0.99 {
+				break
+			}
 		}
 		fl := active.Floors[fi]
 		fy := baseY - float32(vi+1)*(floorH+4)
@@ -206,8 +209,15 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 		g.addHit("lift_dn", lx, dnY, 16, 16, func() { g.scrollFloors(-1, len(active.Floors)) })
 	}
 
-	// Rooftop: Sleek 3D Tower Crane during construction OR NeuralForge emblem when Inaugurated
-	if active.Phase == state.PhaseCompleted {
+	// Rooftop: Sleek 3D Tower Crane until ALL floors finish their visual construction animation
+	allFloorsAnimDone := active.Phase == state.PhaseCompleted
+	if allFloorsAnimDone && len(active.Floors) > 0 {
+		lastKey := fmt.Sprintf("%s:%d", active.StudyID, active.Floors[len(active.Floors)-1].TrialNumber)
+		if g.floorAnim[lastKey] < 0.99 {
+			allFloorsAnimDone = false
+		}
+	}
+	if allFloorsAnimDone {
 		pedW := float32(52)
 		fillRoundedRect(screen, bldX+bldW/2-pedW/2, roofY-6, pedW, 6, 3, colSurface)
 		if g.nfIcon != nil {
@@ -399,20 +409,39 @@ func (g *OverlayApp) drawFloor(screen *ebiten.Image, b *state.BuildingSnapshot, 
 		accent = colGold
 	}
 
-	prog := float32(fl.Epoch) / float32(maxInt(1, fl.TotalEpochs))
+	targetProg := float64(fl.Epoch) / float64(maxInt(1, fl.TotalEpochs))
+	if fl.Phase == state.PhaseForensics && targetProg < 0.85 {
+		targetProg = 0.85
+	}
 	if fl.Phase == state.PhaseCompleted {
-		prog = 1.0
+		targetProg = 1.0
 	}
-	if prog > 1.0 {
-		prog = 1.0
+	if targetProg > 1.0 {
+		targetProg = 1.0
 	}
+	if fl.Phase == state.PhaseTraining && targetProg < 0.25 {
+		targetProg = 0.25
+	}
+
+	animKey := fmt.Sprintf("%s:%d", b.StudyID, fl.TrialNumber)
+	animProg := g.floorAnim[animKey]
+	if animProg < targetProg {
+		animProg += (1.0 / 60.0) * 0.20 // ~5s smooth staged build from columns -> glass -> balcony
+		if animProg > targetProg {
+			animProg = targetProg
+		}
+	} else if animProg > targetProg {
+		animProg = targetProg
+	}
+	g.floorAnim[animKey] = animProg
+	prog := float32(animProg)
 
 	// 3D Isometric Architectural Floor Sprites (Columns -> Mid-Construction -> Completed with Glass Balcony)
 	var floorImg *ebiten.Image
 	switch {
-	case fl.Phase == state.PhaseCompleted:
+	case prog >= 0.95 && fl.Phase == state.PhaseCompleted:
 		floorImg = g.floorDoneImg
-	case fl.Phase == state.PhaseForensics || prog >= 0.45:
+	case prog >= 0.35:
 		floorImg = g.floorBuildImg
 	default:
 		floorImg = g.floorColsImg
