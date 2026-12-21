@@ -85,6 +85,7 @@ type OverlayApp struct {
 	floorBuildImg       *ebiten.Image
 	floorDoneImg        *ebiten.Image
 	hoverTip            string
+	floorAnim           map[string]float64
 	sfx           *soundFX
 	screenshotOut string
 	frameCount    int
@@ -136,6 +137,7 @@ func newOverlayApp(wsURL, apiBase, screenshotOut string) *OverlayApp {
 		floorColsImg:        loadEmbeddedImg("assets/floor_columns.png"),
 		floorBuildImg:       loadEmbeddedImg("assets/floor_building.png"),
 		floorDoneImg:        loadEmbeddedImg("assets/floor_done.png"),
+		floorAnim:           make(map[string]float64),
 		sfx:           newSoundFX(),
 		screenshotOut: screenshotOut,
 	}
