@@ -128,23 +128,37 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 		active = &snap.Buildings[idx]
 	}
 
-	// Idle state: no window, no old trainings — just a sleek floating badge at bottom-right.
+	// Idle state: no window, no old trainings — animated 3D Order Mailbox + sleek + Train badge.
 	if active == nil {
-		bx := float32(g.screenW) - 138
-		by := float32(g.screenH) - 46
-		fillRoundedRect(screen, bx+1, by+2, 126, 34, 17, colShadow)
-		fillRoundedRect(screen, bx, by, 126, 34, 17, colGlass)
-		if g.nfIcon != nil {
+		bx := float32(g.screenW) - 146
+		by := float32(g.screenH) - 48
+		fillRoundedRect(screen, bx+1, by+2, 134, 36, 18, colShadow)
+		fillRoundedRect(screen, bx, by, 134, 36, 18, colGlass)
+
+		cx, cy := ebiten.CursorPosition()
+		hovered := float32(cx) >= bx && float32(cx) <= bx+134 && float32(cy) >= by-8 && float32(cy) <= by+36
+		if g.mailboxSheetImg != nil {
+			mbFrame := int(g.elapsed*2.0) % 4
+			mbSize := float32(34)
+			mbY := by - 2
+			if hovered {
+				mbFrame = 2 // Open lid with peeking YAML envelope on hover!
+				mbSize = 38
+				mbY = by - 5
+			}
+			drawSpriteFrame(screen, g.mailboxSheetImg, mbFrame, 4, bx+6, mbY, mbSize, false)
+		} else if g.nfIcon != nil {
 			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
 			bw, bh := g.nfIcon.Bounds().Dx(), g.nfIcon.Bounds().Dy()
 			scale := 20.0 / float64(maxInt(bw, bh))
 			op.GeoM.Scale(scale, scale)
-			op.GeoM.Translate(float64(bx+8), float64(by+7))
+			op.GeoM.Translate(float64(bx+8), float64(by+8))
 			screen.DrawImage(g.nfIcon, op)
 		}
-		g.drawText(screen, "+ Train", float64(bx+38), float64(by+10), 11, colCyan)
-		g.addHit("idle_drag", bx, by, 32, 34, func() {})
-		g.addHit("train_idle", bx+32, by, 94, 34, func() {
+		g.drawText(screen, "+ Train", float64(bx+48), float64(by+11), 11, colCyan)
+		g.checkHoverTip(bx, by-4, 134, 40, "Buzón de Pedidos · Enviar YAML")
+		g.addHit("idle_drag", bx, by, 42, 36, func() {})
+		g.addHit("train_idle", bx+42, by, 92, 36, func() {
 			go g.pickAndSubmitYAML()
 		})
 		if g.menu != nil {
