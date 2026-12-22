@@ -2,6 +2,11 @@
 
 All notable changes to `wyoloservice2_tower` will be documented in this file.
 
+## [0.2.3] - 2026-12-22
+### Changed
+- Restored the photorealistic 3D architectural glass office floor sprites (`floor_columns`, `floor_building`, `floor_done`) with smooth progressive cross-fade across training stages instead of flat container-style boxes.
+- Replaced the container-like ground box with a sleek architectural plinth/curb and replaced the static truck with an animated 4-frame rolling delivery truck (`truck_sheet.png`) decelerating smoothly (`easeOutCubic`) onto the site curb.
+
 ## [0.2.2] - 2026-12-22
 ### Changed
 - Redesigned building proportions (`bldW=192`, `floorH=54`, flush stacking) into a sleek 6-bay vertical glass curtain-wall skyscraper with a tall glass lobby podium (`foundation_concrete.png`) instead of wide horizontal train-car blocks.
