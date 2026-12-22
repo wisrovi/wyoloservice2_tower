@@ -2,6 +2,13 @@
 
 All notable changes to `wyoloservice2_tower` will be documented in this file.
 
+## [0.2.6] - 2026-12-22
+### Changed
+- Constrained indoor office silhouettes inside the 3D isometric glass walls (`48px` padding + isometric floor slope) and removed the distracting moving sweep bars.
+- Restored the 3D isometric rooftop helipad (`rooftop_combined.png`) aligned to `floor_done.png`.
+### Fixed
+- Fixed per-floor briefcase artifact discovery (`fetchArtifacts` per floor `RunID` + fallback to study artifacts), dynamic MLflow host resolution, and added Study ID display & one-click clipboard copy in menus and header tooltip.
+
 ## [0.2.5] - 2026-12-22
 ### Added
 - Animated 4-frame 3D corporate order mailbox (`mailbox_sheet.png`) for the idle `+ Train` badge with waving flag, ready LED, and envelope peek on hover.
