@@ -73,7 +73,8 @@ type OverlayApp struct {
 	nfIcon        *ebiten.Image
 	worker1Img    *ebiten.Image
 	worker2Img    *ebiten.Image
-	truckImg          *ebiten.Image
+	truckImg              *ebiten.Image
+	truckSheetImg         *ebiten.Image
 	excavatorImg      *ebiten.Image
 	smokeImg          *ebiten.Image
 	workerSheetImg    *ebiten.Image
@@ -139,6 +140,7 @@ func newOverlayApp(wsURL, apiBase, screenshotOut string) *OverlayApp {
 		worker1Img:    loadEmbeddedImg("assets/worker_1.png"),
 		worker2Img:    loadEmbeddedImg("assets/worker_2.png"),
 		truckImg:          loadEmbeddedImg("assets/truck.png"),
+		truckSheetImg:     loadEmbeddedImg("assets/truck_sheet.png"),
 		excavatorImg:      loadEmbeddedImg("assets/excavator.png"),
 		smokeImg:          loadEmbeddedImg("assets/smoke.png"),
 		workerSheetImg:    loadEmbeddedImg("assets/worker_sheet.png"),
