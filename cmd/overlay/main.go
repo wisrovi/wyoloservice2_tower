@@ -27,7 +27,7 @@ import (
 	"wyoloservice2_tower/pkg/state"
 )
 
-//go:embed assets/neuralforge_icon.png assets/font.ttf assets/worker_1.png assets/worker_2.png assets/truck.png assets/excavator.png assets/smoke.png assets/worker_sheet.png assets/excavator_sheet.png assets/crane.png assets/table.png assets/crane_sheet.png assets/wheelbarrow_sheet.png assets/floor_columns.png assets/floor_building.png assets/floor_done.png
+//go:embed assets
 var embeddedAssets embed.FS
 
 type menuItem struct {
@@ -62,6 +62,7 @@ type OverlayApp struct {
 	pressLocalY   int
 	didDrag       bool
 	wasClicking   bool
+	mousePassthrough bool
 	hits          []hitRect
 	menu          *floatingMenu
 	floorOffset   int
@@ -81,12 +82,20 @@ type OverlayApp struct {
 	tableImg            *ebiten.Image
 	craneSheetImg       *ebiten.Image
 	wheelbarrowSheetImg *ebiten.Image
-	floorColsImg        *ebiten.Image
-	floorBuildImg       *ebiten.Image
-	floorDoneImg        *ebiten.Image
-	hoverTip            string
-	floorAnim           map[string]float64
-	sfx           *soundFX
+	floorColsImg          *ebiten.Image
+	floorBuildImg         *ebiten.Image
+	floorDoneImg          *ebiten.Image
+	rooftopImg            *ebiten.Image
+	foundationEdaImg      *ebiten.Image
+	foundationConcreteImg *ebiten.Image
+	briefcaseImg          *ebiten.Image
+	vipBadgeImg           *ebiten.Image
+	flagErrorSheetImg     *ebiten.Image
+	hoverTip              string
+	floorAnim             map[string]float64
+	inaugurateAt          float64
+	prefs                 state.OverlayPreferences
+	sfx                   *soundFX
 	screenshotOut string
 	frameCount    int
 }
@@ -111,7 +120,7 @@ func newOverlayApp(wsURL, apiBase, screenshotOut string) *OverlayApp {
 		}
 		return nil
 	}
-	const winW, winH = 340, 420
+	const winW, winH = 340, 456
 	return &OverlayApp{
 		wsURL:         wsURL,
 		apiBase:       apiBase,
@@ -134,11 +143,17 @@ func newOverlayApp(wsURL, apiBase, screenshotOut string) *OverlayApp {
 		tableImg:            loadEmbeddedImg("assets/table.png"),
 		craneSheetImg:       loadEmbeddedImg("assets/crane_sheet.png"),
 		wheelbarrowSheetImg: loadEmbeddedImg("assets/wheelbarrow_sheet.png"),
-		floorColsImg:        loadEmbeddedImg("assets/floor_columns.png"),
-		floorBuildImg:       loadEmbeddedImg("assets/floor_building.png"),
-		floorDoneImg:        loadEmbeddedImg("assets/floor_done.png"),
-		floorAnim:           make(map[string]float64),
-		sfx:           newSoundFX(),
+		floorColsImg:          loadEmbeddedImg("assets/floor_columns.png"),
+		floorBuildImg:         loadEmbeddedImg("assets/floor_building.png"),
+		floorDoneImg:          loadEmbeddedImg("assets/floor_done.png"),
+		rooftopImg:            loadEmbeddedImg("assets/rooftop_combined.png"),
+		foundationEdaImg:      loadEmbeddedImg("assets/foundation_eda.png"),
+		foundationConcreteImg: loadEmbeddedImg("assets/foundation_concrete.png"),
+		briefcaseImg:          loadEmbeddedImg("assets/briefcase.png"),
+		vipBadgeImg:           loadEmbeddedImg("assets/vip_badge.png"),
+		flagErrorSheetImg:     loadEmbeddedImg("assets/flag_error_sheet.png"),
+		floorAnim:             make(map[string]float64),
+		sfx:                   newSoundFX(),
 		screenshotOut: screenshotOut,
 	}
 }
@@ -163,28 +178,36 @@ func (g *OverlayApp) connectWS() {
 				break
 			}
 			g.mu.Lock()
-			for i := range next.Buildings {
-				for _, prev := range g.snap.Buildings {
-					if prev.StudyID == next.Buildings[i].StudyID && prev.OrderTruck.Active && next.Buildings[i].OrderTruck.Active {
-						next.Buildings[i].OrderTruck.Progress = prev.OrderTruck.Progress
-					}
-				}
-			}
-			if len(next.Buildings) > 0 {
-				b := next.Buildings[0]
-				if b.OrderTruck.Active && (len(g.snap.Buildings) == 0 || !g.snap.Buildings[0].OrderTruck.Active) {
-					g.sfx.PlayTruckArrive(next.SoundEnabled)
-				}
-				if b.Phase == state.PhaseCompleted && g.lastPhase != state.PhaseCompleted {
-					g.sfx.PlayInaugurate(next.SoundEnabled)
-					g.spawnConfettiLocked()
-				}
-				g.lastPhase = b.Phase
-			}
-			g.snap = next
+			g.applySnapshotLocked(next)
 			g.mu.Unlock()
 		}
 	}
+}
+
+func (g *OverlayApp) applySnapshotLocked(next state.TowerSnapshot) {
+	for i := range next.Buildings {
+		for _, prev := range g.snap.Buildings {
+			if prev.StudyID == next.Buildings[i].StudyID && prev.OrderTruck.Active && next.Buildings[i].OrderTruck.Active {
+				next.Buildings[i].OrderTruck.Progress = prev.OrderTruck.Progress
+			}
+		}
+	}
+	if len(next.Buildings) > 0 {
+		b := next.Buildings[0]
+		if b.OrderTruck.Active && (len(g.snap.Buildings) == 0 || !g.snap.Buildings[0].OrderTruck.Active) {
+			g.sfx.PlayTruckArrive(next.SoundEnabled)
+		}
+		if b.Phase == state.PhaseCompleted && g.lastPhase != state.PhaseCompleted {
+			g.sfx.PlayInaugurate(next.SoundEnabled)
+			g.inaugurateAt = g.elapsed
+			g.spawnConfettiLocked()
+		} else if b.Phase == state.PhaseFailed && g.lastPhase != state.PhaseFailed {
+			g.sfx.PlayFloorFailed(next.SoundEnabled)
+		}
+		g.lastPhase = b.Phase
+	}
+	g.prefs.Apply(&next)
+	g.snap = next
 }
 
 func (g *OverlayApp) spawnConfettiLocked() {
@@ -231,15 +254,28 @@ func (g *OverlayApp) Update() error {
 	cx, cy := ebiten.CursorPosition()
 	clicking := ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
 	scx, scy, _ := getLeftClickPos()
-	if clicking && !g.wasClicking {
+	relX, relY := float32(scx-g.winX), float32(scy-g.winY)
+
+	overUI := g.draggingPlot || g.isOverInteractive(relX, relY)
+	wantPassthrough := !overUI
+	if wantPassthrough != g.mousePassthrough {
+		g.mousePassthrough = wantPassthrough
+		ebiten.SetWindowMousePassthrough(wantPassthrough)
+	}
+
+	if clicking && !g.wasClicking && overUI {
 		g.draggingPlot = true
 		g.didDrag = false
 		g.dragStartWinX = g.winX
 		g.dragStartWinY = g.winY
 		g.dragStartCurX = scx
 		g.dragStartCurY = scy
-		g.pressLocalX = cx
-		g.pressLocalY = cy
+		g.pressLocalX = int(relX)
+		g.pressLocalY = int(relY)
+		if g.pressLocalX == 0 && g.pressLocalY == 0 {
+			g.pressLocalX = cx
+			g.pressLocalY = cy
+		}
 	} else if clicking && g.draggingPlot {
 		dx := scx - g.dragStartCurX
 		dy := scy - g.dragStartCurY
@@ -287,9 +323,31 @@ func (g *OverlayApp) Layout(outsideWidth, outsideHeight int) (int, int) {
 	return g.screenW, g.screenH
 }
 
+func (g *OverlayApp) isOverInteractive(lx, ly float32) bool {
+	if g.menu != nil {
+		mw := float32(196)
+		mh := float32(28 + len(g.menu.items)*24)
+		mx := float32(g.screenW) - mw - 14
+		my := float32(38)
+		if my+mh > float32(g.screenH-8) {
+			my = float32(g.screenH) - mh - 8
+		}
+		if lx >= mx && lx <= mx+mw && ly >= my && ly <= my+mh {
+			return true
+		}
+	}
+	for _, h := range g.hits {
+		if lx >= h.x && lx <= h.x+h.w && ly >= h.y && ly <= h.y+h.h {
+			return true
+		}
+	}
+	return false
+}
+
 func (g *OverlayApp) selectBuilding(idx int) {
 	g.mu.Lock()
 	g.snap.ActiveIdx = idx
+	g.prefs.SelectBuilding(g.snap.Buildings, idx)
 	g.floorOffset = 0
 	g.mu.Unlock()
 }
@@ -307,7 +365,7 @@ func (g *OverlayApp) scrollFloors(delta, total int) {
 
 func (g *OverlayApp) toggleDiscrete() {
 	g.mu.Lock()
-	g.snap.DiscreteMode = !g.snap.DiscreteMode
+	g.snap.DiscreteMode = g.prefs.ToggleDiscrete(g.snap.DiscreteMode)
 	g.mu.Unlock()
 }
 
@@ -329,6 +387,21 @@ func (g *OverlayApp) openFloorBriefcaseMenu(b *state.BuildingSnapshot, fl state.
 		{label: "Cerrar menu", onClick: func() {}},
 	}
 	g.menu = &floatingMenu{title: fmt.Sprintf("Trial %d · %.2f", fl.TrialNumber, fl.Score), x: x, y: y, items: items}
+}
+
+func (g *OverlayApp) openFloorFailedMenu(b *state.BuildingSnapshot, fl state.FloorState, x, y float32) {
+	catLabel := state.ErrorBannerLabel(fl.ErrorCategory)
+	items := []menuItem{
+		{label: catLabel, onClick: func() {}},
+	}
+	if b.MLflowURL != "" {
+		items = append(items, menuItem{label: "Abrir en MLflow", onClick: func() { openBrowserURL(b.MLflowURL) }})
+	}
+	items = append(items,
+		menuItem{label: "Relanzar YAML", onClick: func() { go g.pickAndSubmitYAML() }},
+		menuItem{label: "Cerrar menu", onClick: func() {}},
+	)
+	g.menu = &floatingMenu{title: fmt.Sprintf("Trial %d · Fallo", fl.TrialNumber), x: x, y: y, items: items}
 }
 
 func (g *OverlayApp) openBriefcaseMenu(b *state.BuildingSnapshot, x, y float32) {
@@ -427,7 +500,8 @@ func main() {
 
 	ebiten.SetWindowDecorated(false)
 	ebiten.SetWindowFloating(true)
-	ebiten.SetWindowMousePassthrough(false)
+	ebiten.SetWindowMousePassthrough(true)
+	app.mousePassthrough = true
 	ebiten.SetWindowSize(app.screenW, app.screenH)
 	ebiten.SetWindowPosition(app.winX, app.winY)
 	ebiten.SetWindowTitle("NeuralForge Tower")
