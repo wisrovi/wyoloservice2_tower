@@ -185,6 +185,7 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 		startIdx = len(active.Floors) - visibleFloors
 	}
 	builtHeight := 0
+	activeFloorY := baseY - (floorH + 4)
 	for vi := 0; vi < visibleFloors && startIdx+vi < len(active.Floors); vi++ {
 		fi := startIdx + vi
 		if fi > 0 {
@@ -195,6 +196,9 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 		}
 		fl := active.Floors[fi]
 		fy := baseY - float32(vi+1)*(floorH+4)
+		if fl.Phase != state.PhaseCompleted {
+			activeFloorY = fy
+		}
 		g.drawFloor(screen, active, fl, bldX, fy, bldW, floorH)
 		builtHeight = vi + 1
 	}
@@ -203,11 +207,6 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 	}
 
 	roofY := baseY - float32(builtHeight)*(floorH+4)
-
-	// Exterior construction hoist / elevator on the left when >= 2 floors and still building
-	if len(active.Floors) >= 2 && active.Phase != state.PhaseCompleted {
-		g.drawExteriorHoist(screen, active, bldX-18, baseY, floorH, builtHeight)
-	}
 
 	// Sleek modern elevator shaft (▲ / ▼) when > 5 trials
 	if len(active.Floors) > 5 {
@@ -225,7 +224,7 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 		g.addHit("lift_dn", lx, dnY, 16, 16, func() { g.scrollFloors(-1, len(active.Floors)) })
 	}
 
-	// Rooftop: Sleek 3D Tower Crane until ALL floors finish their visual construction animation
+	// Rooftop: Ground-anchored 2.5D Tower Crane + Continuous Scaffold until ALL floors finish
 	allFloorsAnimDone := active.Phase == state.PhaseCompleted
 	if allFloorsAnimDone && len(active.Floors) > 0 {
 		lastKey := fmt.Sprintf("%s:%d", active.StudyID, active.Floors[len(active.Floors)-1].TrialNumber)
@@ -236,23 +235,14 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 	if allFloorsAnimDone {
 		g.drawCombinedRooftop(screen, active, bldX, roofY, bldW)
 	} else {
-		// 3D isometric 4-frame animated tower crane (picks up glass panel, carries, lowers)
-		craneX := bldX + bldW - 62
-		if g.craneSheetImg != nil {
-			craneFrame := int(g.elapsed * 0.72)
-			drawSpriteFrame(screen, g.craneSheetImg, craneFrame, 4, craneX, roofY-78, 86, false)
-		} else {
-			craneBob := float32(math.Sin(g.elapsed*0.9) * 1.5)
-			drawSprite(screen, g.craneImg, craneX, roofY-62+craneBob, 68)
-		}
+		g.drawContinuousScaffold(screen, bldX, baseY, activeFloorY, bldW, floorH)
+		g.drawGroundCrane(screen, bldX, baseY, roofY, activeFloorY, bldW)
 	}
 
 	// Floating compact study label above roof (no window box)
-	lblY := roofY - 76
+	lblY := roofY - 78
 	if allFloorsAnimDone {
 		lblY = roofY - 96
-	} else if active.Phase != state.PhaseCompleted {
-		lblY = roofY - 70
 	}
 	if lblY < 6 {
 		lblY = 6
@@ -492,11 +482,22 @@ func (g *OverlayApp) drawFloor(screen *ebiten.Image, b *state.BuildingSnapshot, 
 
 	switch fl.Phase {
 	case state.PhaseForensics, state.PhaseReporting:
-		g.drawModernWorker(screen, x+w-24, y+h, colPurple, 1.5)
+		walkX := x + 28 + float32(0.5+0.5*math.Sin(g.elapsed*0.9))*(w-64)
+		g.drawModernWorker(screen, walkX, y+h-4, colPurple, 1.5)
 	case state.PhaseTraining, state.PhaseQueued, state.PhaseEDA, state.PhaseDispatching:
-		g.drawModernWorker(screen, x+46, y+h, colCyan, float64(fl.TrialNumber)+0.7)
-		g.drawModernWorker(screen, x+w-24, y+h, colAmber, float64(fl.TrialNumber))
-		g.drawWeldingSparks(screen, x+w-26, y+h-16, float64(fl.TrialNumber))
+		// Multiple workers patrolling and working across the entire floor walkway (no floating!)
+		p1 := float32(0.5 + 0.5*math.Sin(g.elapsed*0.75+float64(fl.TrialNumber)))
+		p2 := float32(0.5 + 0.5*math.Cos(g.elapsed*0.65+float64(fl.TrialNumber)*1.3))
+		wx1 := x + 20 + p1*(w*0.42)
+		wx2 := x + w*0.48 + p2*(w*0.36)
+		g.drawModernWorker(screen, wx1, y+h-4, colCyan, float64(fl.TrialNumber)+0.7)
+		g.drawModernWorker(screen, wx2, y+h-4, colAmber, float64(fl.TrialNumber))
+		g.drawWeldingSparks(screen, wx2, y+h-18, float64(fl.TrialNumber))
+		if g.wheelbarrowSheetImg != nil {
+			wbX := x + 18 + float32(math.Mod(g.elapsed*22.0+float64(fl.TrialNumber)*17, float64(w-64)))
+			wbFrame := int(g.elapsed * 5.0)
+			drawSpriteFrame(screen, g.wheelbarrowSheetImg, wbFrame, 4, wbX, y+h-34, 34, false)
+		}
 	}
 
 	if fl.IsChampion && fl.Phase != state.PhaseFailed && g.vipBadgeImg != nil {
