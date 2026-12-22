@@ -312,6 +312,29 @@ func (m *Manager) mergeStudy(ctx context.Context, prev BuildingSnapshot, st clie
 	metricLabel := MetricLabelForTask(b.TaskType, st.Config.Sweeper.Fitness)
 	liveScore := extractLiveMetricScore(st.RealMetrics)
 	b.Floors = buildFloors(b, prev.Floors, metricLabel, liveScore)
+	if b.MLflowExpID != "" {
+		if runs := m.mlf.GetStudyTrialRuns(ctx, b.MLflowExpID, b.StudyName); len(runs) > 0 {
+			for i := range b.Floors {
+				if i < len(runs) {
+					r := runs[i]
+					if r.RunID != "" {
+						b.Floors[i].RunID = r.RunID
+					}
+					if r.Score > 0 {
+						b.Floors[i].Score = r.Score
+					}
+					if r.Status == "FAILED" || r.Status == "KILLED" {
+						b.Floors[i].Phase = PhaseFailed
+						if r.ErrorMsg != "" {
+							b.Floors[i].ErrorMsg = ExtractErrorMessage(r.ErrorMsg)
+						}
+						cat, _ := ClassifyError(b.Floors[i].ErrorMsg)
+						b.Floors[i].ErrorCategory = cat
+					}
+				}
+			}
+		}
+	}
 	for i := range b.Floors {
 		if b.Floors[i].RunID != "" && (b.Floors[i].Score == 0 || b.Floors[i].Phase == PhaseFailed) {
 			runStatus, runScore, runErr := m.mlf.GetRunMetricsAndStatus(ctx, b.Floors[i].RunID)
