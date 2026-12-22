@@ -300,6 +300,7 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 	g.drawText(screen, studyTitle, float64(bldX+20), float64(lblY+5), 9.5, colText)
 	fillRoundedRect(screen, bldX+bldW-74, lblY+3, 48, 16, 8, color.RGBA{dotCol.R, dotCol.G, dotCol.B, 85})
 	g.drawText(screen, stepTxt, float64(bldX+bldW-68), float64(lblY+5), 8.5, colText)
+	g.checkHoverTip(bldX, lblY, bldW-26, 22, fmt.Sprintf("%s · ID: %s", active.StudyName, active.StudyID))
 	menuX := bldX + bldW - 22
 	g.drawText(screen, "•••", float64(menuX), float64(lblY+5), 9, colMuted)
 	g.addHit("more_menu", menuX-4, lblY, 26, 22, func() {
@@ -332,7 +333,7 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 	g.checkHoverTip(bldX-6, baseY+20, bldW+12, 18, edaText+" · Click to open EDA PDF")
 	if active.Artifacts.EdaPDF != "" {
 		g.addHit("eda_pdf", bldX-6, baseY+20, bldW+12, 18, func() {
-			g.openMLflowArtifact(active.MLflowRunID, active.Artifacts.EdaPDF)
+			g.openMLflowArtifact(active, active.MLflowRunID, active.Artifacts.EdaPDF)
 		})
 	}
 
@@ -640,11 +641,19 @@ func (g *OverlayApp) openTowerActionsMenu(active *state.BuildingSnapshot, snap s
 		{label: "+ Launch Training YAML", onClick: func() { go g.pickAndSubmitYAML() }},
 	}
 	if active != nil {
+		shortID := active.StudyID
+		if len(shortID) > 12 {
+			shortID = shortID[:12] + "…"
+		}
+		items = append(items, menuItem{
+			label:   "ID: " + shortID + " (Copiar)",
+			onClick: func() { copyTextToClipboard(active.StudyID) },
+		})
 		if active.Artifacts.EdaPDF != "" {
-			items = append(items, menuItem{label: "Open EDA Report (PDF)", onClick: func() { g.openMLflowArtifact(active.MLflowRunID, active.Artifacts.EdaPDF) }})
+			items = append(items, menuItem{label: "Open EDA Report (PDF)", onClick: func() { g.openMLflowArtifact(active, active.MLflowRunID, active.Artifacts.EdaPDF) }})
 		}
 		if active.Artifacts.TrainReportPDF != "" {
-			items = append(items, menuItem{label: "Open Training Report (PDF)", onClick: func() { g.openMLflowArtifact(active.MLflowRunID, active.Artifacts.TrainReportPDF) }})
+			items = append(items, menuItem{label: "Open Training Report (PDF)", onClick: func() { g.openMLflowArtifact(active, active.MLflowRunID, active.Artifacts.TrainReportPDF) }})
 		}
 		if active.MLflowURL != "" {
 			items = append(items, menuItem{label: "Open in MLflow", onClick: func() { openBrowserURL(active.MLflowURL) }})
