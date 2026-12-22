@@ -153,12 +153,12 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 		return
 	}
 
-	// Active/Inaugurated skyscraper floating directly on the transparent desktop (NO outer window card)
-	bldW := float32(192)
+	// Active/Inaugurated 3D architectural building floating directly on the transparent desktop
+	bldW := float32(216)
 	bldX := (float32(g.screenW) - bldW) / 2
-	baseY := float32(g.screenH) - 74
+	baseY := float32(g.screenH) - 66
 
-	// 2.5D Lobby / Excavation Podium directly below the ground floor
+	// Subtle 3D architectural ground plinth/curb directly under Floor 1 (no flat container box)
 	g.drawFoundation3D(screen, active, bldX, baseY, bldW)
 
 	visibleFloors := len(active.Floors)
@@ -168,7 +168,7 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 	if visibleFloors > 5 {
 		visibleFloors = 5
 	}
-	floorH := float32(54)
+	floorH := float32(52)
 
 	// Base drag hit-rect for the site silhouette (added first so floor/menu buttons take priority)
 	siteTop := baseY - float32(visibleFloors)*floorH - 80
@@ -236,7 +236,15 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 		g.drawCombinedRooftop(screen, active, bldX, roofY, bldW)
 	} else {
 		g.drawContinuousScaffold(screen, bldX, baseY, activeFloorY, bldW, floorH)
-		g.drawGroundCrane(screen, bldX, baseY, roofY, activeFloorY, bldW)
+		g.drawCraneMastToGround(screen, bldX+bldW+11, baseY, roofY-2)
+		craneX := bldX + bldW - 48
+		if g.craneSheetImg != nil {
+			craneFrame := int(g.elapsed * 0.72)
+			drawSpriteFrame(screen, g.craneSheetImg, craneFrame, 4, craneX, roofY-78, 86, false)
+		} else {
+			craneBob := float32(math.Sin(g.elapsed*0.9) * 1.5)
+			drawSprite(screen, g.craneImg, craneX, roofY-62+craneBob, 68)
+		}
 	}
 
 	// Floating compact study label above roof (no window box)
@@ -358,11 +366,17 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 		g.drawSmokePuffs(screen, bldX+bldW/2, roofY-2, color.RGBA{168, 85, 247, 110}, 5)
 	}
 
-	// Smooth Delivery Truck sprite when order arrives from VS Code / CLI
+	// Smooth 4-frame rolling Delivery Truck decelerating naturally onto the curb (right-to-left)
 	if active.OrderTruck.Active {
-		tx := bldX - 28 + float32(active.OrderTruck.Progress)*(bldW-16)
-		ty := baseY - 36
-		drawSprite(screen, g.truckImg, tx, ty, 54)
+		eased := easeOutCubic(active.OrderTruck.Progress)
+		tx := bldX + bldW + 14 - float32(eased)*(bldW*0.62)
+		ty := baseY - 30
+		if g.truckSheetImg != nil {
+			wheelFrame := int(eased * 20.0)
+			drawSpriteFrame(screen, g.truckSheetImg, wheelFrame, 4, tx, ty, 58, false)
+		} else {
+			drawSprite(screen, g.truckImg, tx, ty, 52)
+		}
 	}
 
 	// Subtle celebratory particles when inaugurated
@@ -457,39 +471,49 @@ func (g *OverlayApp) drawFloor(screen *ebiten.Image, b *state.BuildingSnapshot, 
 		}
 	}
 
-	// Render either the finished skyscraper floor or the 10-step progressive frame
-	if prog >= 0.98 && fl.Phase == state.PhaseCompleted && g.floorDoneImg != nil {
-		bw, bh := g.floorDoneImg.Bounds().Dx(), g.floorDoneImg.Bounds().Dy()
-		if bw > 0 && bh > 0 {
-			scale := float64(w) / float64(bw)
-			dh := float32(float64(bh) * scale)
-			dy := y + h - dh + 3
-			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
-			op.GeoM.Scale(scale, scale)
-			op.GeoM.Translate(float64(x), float64(dy))
-			screen.DrawImage(g.floorDoneImg, op)
+	// Render the photorealistic 3D architectural floor sprites (columns -> building -> done)
+	// with smooth progressive cross-fade across the 10% epoch stages.
+	drawScaled3D := func(img *ebiten.Image, alpha float32) {
+		if img == nil || alpha <= 0.01 {
+			return
 		}
-	} else if g.floorProgressSheetImg != nil {
-		sub, fw, fh := sliceVerticalSheet(g.floorProgressSheetImg, stage, 10)
-		if sub != nil && fw > 0 && fh > 0 {
-			scale := float64(w) / float64(fw)
-			dh := float32(float64(fh) * scale)
-			slideY := float32(0)
-			if sparkAt, ok := g.floorSparkAt[animKey]; ok {
-				dt := g.elapsed - sparkAt
-				if dt >= 0 && dt < 0.35 {
-					slideY = -float32(1.0-easeOutCubic(dt/0.35)) * 4.0
-				}
-			}
-			dy := y + h - dh + 3 + slideY
-			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
-			op.GeoM.Scale(scale, scale)
-			op.GeoM.Translate(float64(x), float64(dy))
-			if fl.Phase == state.PhaseFailed && fl.ErrorCategory == state.ErrCatVRAM {
-				op.ColorScale.Scale(0.55, 0.45, 0.50, 1.0)
-			}
-			screen.DrawImage(sub, op)
+		bw, bh := img.Bounds().Dx(), img.Bounds().Dy()
+		if bw <= 0 || bh <= 0 {
+			return
 		}
+		scale := float64(w) / float64(bw)
+		dh := float32(float64(bh) * scale)
+		dy := y + h - dh + 6
+		op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+		op.GeoM.Scale(scale, scale)
+		op.GeoM.Translate(float64(x), float64(dy))
+		if fl.Phase == state.PhaseFailed && fl.ErrorCategory == state.ErrCatVRAM {
+			op.ColorScale.Scale(0.55*alpha, 0.45*alpha, 0.50*alpha, alpha)
+		} else {
+			op.ColorScale.Scale(alpha, alpha, alpha, alpha)
+		}
+		screen.DrawImage(img, op)
+	}
+
+	switch {
+	case prog >= 0.98 && fl.Phase == state.PhaseCompleted:
+		drawScaled3D(g.floorDoneImg, 1.0)
+	case prog >= 0.85:
+		t := (prog - 0.85) / 0.13
+		if t > 1 {
+			t = 1
+		}
+		drawScaled3D(g.floorBuildImg, 1.0-t)
+		drawScaled3D(g.floorDoneImg, t)
+	case prog >= 0.25:
+		t := (prog - 0.25) / 0.60
+		if t > 1 {
+			t = 1
+		}
+		drawScaled3D(g.floorColsImg, 1.0-t*0.4)
+		drawScaled3D(g.floorBuildImg, t)
+	default:
+		drawScaled3D(g.floorColsImg, 1.0)
 	}
 
 	// Subtle snap flash when a new 10% glass bay locks into place
@@ -520,23 +544,29 @@ func (g *OverlayApp) drawFloor(screen *ebiten.Image, b *state.BuildingSnapshot, 
 	tip := formatFloorTooltip(b, fl, title)
 	g.checkHoverTip(x, y, w, h, tip)
 
+	slabFootY := func(px float32) float32 {
+		dx := float32(math.Abs(float64(px - (x + w*0.5))))
+		return y + h - 2 - dx*0.09
+	}
 	switch fl.Phase {
 	case state.PhaseForensics, state.PhaseReporting:
-		walkX := x + 28 + float32(0.5+0.5*math.Sin(g.elapsed*0.9))*(w-64)
-		g.drawModernWorker(screen, walkX, y+h-4, colPurple, 1.5)
+		walkX := x + 46 + float32(0.5+0.5*math.Sin(g.elapsed*0.9))*(w-96)
+		g.drawModernWorker(screen, walkX, slabFootY(walkX), colPurple, 1.5)
 	case state.PhaseTraining, state.PhaseQueued, state.PhaseEDA, state.PhaseDispatching:
-		// Multiple workers patrolling and working across the entire floor walkway (no floating!)
+		// Workers and wheelbarrow grounded cleanly on the 3D isometric floor slab
 		p1 := float32(0.5 + 0.5*math.Sin(g.elapsed*0.75+float64(fl.TrialNumber)))
 		p2 := float32(0.5 + 0.5*math.Cos(g.elapsed*0.65+float64(fl.TrialNumber)*1.3))
-		wx1 := x + 20 + p1*(w*0.42)
-		wx2 := x + w*0.48 + p2*(w*0.36)
-		g.drawModernWorker(screen, wx1, y+h-4, colCyan, float64(fl.TrialNumber)+0.7)
-		g.drawModernWorker(screen, wx2, y+h-4, colAmber, float64(fl.TrialNumber))
-		g.drawWeldingSparks(screen, wx2, y+h-18, float64(fl.TrialNumber))
+		wx1 := x + 44 + p1*(w*0.28)
+		wx2 := x + w*0.52 + p2*(w*0.26)
+		fy1 := slabFootY(wx1)
+		fy2 := slabFootY(wx2)
+		g.drawModernWorker(screen, wx1, fy1, colCyan, float64(fl.TrialNumber)+0.7)
+		g.drawModernWorker(screen, wx2, fy2, colAmber, float64(fl.TrialNumber))
+		g.drawWeldingSparks(screen, wx2, fy2-14, float64(fl.TrialNumber))
 		if g.wheelbarrowSheetImg != nil {
-			wbX := x + 18 + float32(math.Mod(g.elapsed*22.0+float64(fl.TrialNumber)*17, float64(w-64)))
+			wbX := x + 44 + float32(math.Mod(g.elapsed*20.0+float64(fl.TrialNumber)*17, float64(w-104)))
 			wbFrame := int(g.elapsed * 5.0)
-			drawSpriteFrame(screen, g.wheelbarrowSheetImg, wbFrame, 4, wbX, y+h-34, 34, false)
+			drawSpriteFrame(screen, g.wheelbarrowSheetImg, wbFrame, 4, wbX, slabFootY(wbX)-30, 32, false)
 		}
 	}
 
