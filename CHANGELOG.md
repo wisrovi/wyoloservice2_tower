@@ -2,6 +2,10 @@
 
 All notable changes to `wyoloservice2_tower` will be documented in this file.
 
+## [0.2.5] - 2026-12-22
+### Added
+- Animated 4-frame 3D corporate order mailbox (`mailbox_sheet.png`) for the idle `+ Train` badge with waving flag, ready LED, and envelope peek on hover.
+
 ## [0.2.4] - 2026-12-22
 ### Changed
 - Rebuilt `floor_done.png` in the exact same 3D isometric corner-toward-viewer perspective as `floor_columns.png` and `floor_building.png` (eliminating the frontal 2D jump upon floor completion).
