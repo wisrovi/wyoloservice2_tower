@@ -389,24 +389,94 @@ func (g *OverlayApp) toggleDiscrete() {
 	g.mu.Unlock()
 }
 
-func (g *OverlayApp) openMLflowArtifact(runID, path string) {
+func mlflowBaseFromBuilding(b *state.BuildingSnapshot) string {
+	if b != nil && b.MLflowURL != "" {
+		if u, err := url.Parse(b.MLflowURL); err == nil && u.Scheme != "" && u.Host != "" {
+			return u.Scheme + "://" + u.Host
+		}
+	}
+	return "http://192.168.10.252:23435"
+}
+
+func (g *OverlayApp) openMLflowArtifact(b *state.BuildingSnapshot, runID, path string) {
 	if runID == "" || path == "" {
 		return
 	}
-	u := fmt.Sprintf("http://192.168.10.252:23435/get-artifact?path=%s&run_uuid=%s",
-		url.QueryEscape(path), url.QueryEscape(runID))
+	base := mlflowBaseFromBuilding(b)
+	u := fmt.Sprintf("%s/get-artifact?path=%s&run_uuid=%s",
+		base, url.QueryEscape(path), url.QueryEscape(runID))
 	openBrowserURL(u)
 }
 
-func (g *OverlayApp) openFloorBriefcaseMenu(b *state.BuildingSnapshot, fl state.FloorState, x, y float32) {
-	items := []menuItem{
-		{label: "Ver EDA (eda.pdf)", onClick: func() { g.openMLflowArtifact(fl.RunID, fl.Artifacts.EdaPDF) }},
-		{label: "Ver Informe PDF", onClick: func() { g.openMLflowArtifact(fl.RunID, fl.Artifacts.TrainReportPDF) }},
-		{label: "Abrir en MLflow", onClick: func() { openBrowserURL(b.MLflowURL) }},
-		{label: "Ver config_train.yaml", onClick: func() { g.openMLflowArtifact(fl.RunID, fl.Artifacts.ConfigTrainYAML) }},
-		{label: "Cerrar menu", onClick: func() {}},
+func copyTextToClipboard(text string) {
+	if text == "" {
+		return
 	}
-	g.menu = &floatingMenu{title: fmt.Sprintf("Trial %d · %.2f", fl.TrialNumber, fl.Score), x: x, y: y, items: items}
+	if runtime.GOOS == "windows" {
+		cmd := exec.Command("cmd", "/c", "clip")
+		cmd.Stdin = bytes.NewBufferString(text)
+		_ = cmd.Run()
+		return
+	}
+	for _, bin := range [][]string{{"wl-copy"}, {"xclip", "-selection", "clipboard"}, {"xsel", "--clipboard", "--input"}} {
+		if p, err := exec.LookPath(bin[0]); err == nil {
+			cmd := exec.Command(p, bin[1:]...)
+			cmd.Stdin = bytes.NewBufferString(text)
+			if cmd.Run() == nil {
+				return
+			}
+		}
+	}
+}
+
+func (g *OverlayApp) openFloorBriefcaseMenu(b *state.BuildingSnapshot, fl state.FloorState, x, y float32) {
+	runID := fl.RunID
+	if runID == "" {
+		runID = b.MLflowRunID
+	}
+	edaPDF := fl.Artifacts.EdaPDF
+	if edaPDF == "" {
+		edaPDF = b.Artifacts.EdaPDF
+	}
+	reportPDF := fl.Artifacts.TrainReportPDF
+	if reportPDF == "" {
+		reportPDF = b.Artifacts.TrainReportPDF
+	}
+	cfgYAML := fl.Artifacts.ConfigTrainYAML
+	if cfgYAML == "" {
+		cfgYAML = b.Artifacts.ConfigTrainYAML
+	}
+
+	var items []menuItem
+	if edaPDF != "" && runID != "" {
+		items = append(items, menuItem{label: "Ver EDA (eda.pdf)", onClick: func() { g.openMLflowArtifact(b, runID, edaPDF) }})
+	}
+	if reportPDF != "" && runID != "" {
+		items = append(items, menuItem{label: "Ver Informe PDF", onClick: func() { g.openMLflowArtifact(b, runID, reportPDF) }})
+	}
+	if cfgYAML != "" && runID != "" {
+		items = append(items, menuItem{label: "Ver config_train.yaml", onClick: func() { g.openMLflowArtifact(b, runID, cfgYAML) }})
+	}
+
+	mlURL := b.MLflowURL
+	if mlURL == "" {
+		base := mlflowBaseFromBuilding(b)
+		if b.MLflowExpID != "" && runID != "" {
+			mlURL = fmt.Sprintf("%s/#/experiments/%s/runs/%s", base, b.MLflowExpID, runID)
+		} else {
+			mlURL = base
+		}
+	}
+	items = append(items,
+		menuItem{label: "Abrir en MLflow", onClick: func() { openBrowserURL(mlURL) }},
+		menuItem{label: "Copiar Study ID", onClick: func() { copyTextToClipboard(b.StudyID) }},
+		menuItem{label: "Cerrar menu", onClick: func() {}},
+	)
+	shortID := b.StudyID
+	if len(shortID) > 8 {
+		shortID = shortID[:8]
+	}
+	g.menu = &floatingMenu{title: fmt.Sprintf("Trial %d · %s", fl.TrialNumber, shortID), x: x, y: y, items: items}
 }
 
 func (g *OverlayApp) openFloorFailedMenu(b *state.BuildingSnapshot, fl state.FloorState, x, y float32) {
@@ -426,14 +496,14 @@ func (g *OverlayApp) openFloorFailedMenu(b *state.BuildingSnapshot, fl state.Flo
 
 func (g *OverlayApp) openBriefcaseMenu(b *state.BuildingSnapshot, x, y float32) {
 	items := []menuItem{
-		{label: "Ver EDA (eda.pdf)", onClick: func() { g.openMLflowArtifact(b.MLflowRunID, b.Artifacts.EdaPDF) }},
-		{label: "Ver Informe PDF", onClick: func() { g.openMLflowArtifact(b.MLflowRunID, b.Artifacts.TrainReportPDF) }},
+		{label: "Ver EDA (eda.pdf)", onClick: func() { g.openMLflowArtifact(b, b.MLflowRunID, b.Artifacts.EdaPDF) }},
+		{label: "Ver Informe PDF", onClick: func() { g.openMLflowArtifact(b, b.MLflowRunID, b.Artifacts.TrainReportPDF) }},
 		{label: "Abrir en MLflow", onClick: func() { openBrowserURL(b.MLflowURL) }},
 	}
 	if len(b.Artifacts.InferenceExamples) > 0 {
 		items = append(items, menuItem{
 			label:   "Ver infer_wyolo.py",
-			onClick: func() { g.openMLflowArtifact(b.MLflowRunID, b.Artifacts.InferenceExamples[0]) },
+			onClick: func() { g.openMLflowArtifact(b, b.MLflowRunID, b.Artifacts.InferenceExamples[0]) },
 		})
 	}
 	items = append(items, menuItem{label: "Cerrar menu", onClick: func() {}})
