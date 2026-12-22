@@ -5,13 +5,13 @@
     "linux-x64": {
       "filename": "wtower-linux-x64",
       "size": 19746968,
-      "sha256": "9d8c4e2709b539731fb26328f76276788dc32dc9f6d37d258f41b4f56040049d",
+      "sha256": "976719a89aef7c7a483e5e7f9ad3aeb4180b419607fba501c60142d171c38662",
       "url": "https://wyoloservice2-tower-cdn.wisrovi-rodriguez.workers.dev/wtower-linux-x64"
     },
     "win-x64": {
       "filename": "wtower-win-x64.exe",
       "size": 20353024,
-      "sha256": "d2a9a2285e7c3d002da4d060d2cddba887d494ba62781be39f79903565adeab8",
+      "sha256": "b3ee3f40eb480c2457b152d837d01ec57d1e9729c9700d2bf11088bb213914af",
       "url": "https://wyoloservice2-tower-cdn.wisrovi-rodriguez.workers.dev/wtower-win-x64.exe"
     }
   }
