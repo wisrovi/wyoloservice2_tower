@@ -2,6 +2,11 @@
 
 All notable changes to `wyoloservice2_tower` will be documented in this file.
 
+## [0.2.4] - 2026-12-22
+### Changed
+- Rebuilt `floor_done.png` in the exact same 3D isometric corner-toward-viewer perspective as `floor_columns.png` and `floor_building.png` (eliminating the frontal 2D jump upon floor completion).
+- Added progressive left-to-right 3D curtain-wall reveal (`drawPartial3D`) across `floor_columns` → `floor_building` → `floor_done` as epochs advance.
+
 ## [0.2.3] - 2026-12-22
 ### Changed
 - Restored the photorealistic 3D architectural glass office floor sprites (`floor_columns`, `floor_building`, `floor_done`) with smooth progressive cross-fade across training stages instead of flat container-style boxes.
