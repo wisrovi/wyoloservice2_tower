@@ -31,5 +31,11 @@ bash coverage.sh
 
 ## Changelog
 
+### Version 0.2.0 - 2026-12-22
+- Added per-trial metrics and MLflow run isolation, construction-metaphor failure classification with animated warning flag and full-floor tooltips, 3D isometric EDA/concrete foundations, combined Avengers-style rooftop with helipad + satellite telemetry + `VIP` badge, larger 3D artifact briefcase, exterior construction hoist, living floor animations, and enriched compact pill mode.
+
+### Version 0.1.1 - 2026-12-22
+- Fixed `DiscreteMode` (Compact Pill Mode) and building selection (`ActiveIdx`) being overwritten by periodic daemon WebSocket snapshots in `cmd/overlay`, so collapsing the overlay now persists until the user expands it again.
+
 ### Version 0.1.0 - 2026-12-21
 - Initial standalone Go host daemon, NeuralForge API + MLflow clients, state machine, Ebiten building overlay, and Cloudflare CDN manifest.
