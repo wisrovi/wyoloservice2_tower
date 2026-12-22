@@ -31,6 +31,9 @@ bash coverage.sh
 
 ## Changelog
 
+### Version 0.2.5 - 2026-12-22
+- Added an animated 4-frame 3D order mailbox (`mailbox_sheet.png`) to the idle `+ Train` badge with waving flag, status LED, and hover envelope peek.
+
 ### Version 0.2.4 - 2026-12-22
 - Unified `floor_done.png` to the exact 3D isometric perspective of `floor_columns.png` / `floor_building.png` and added progressive left-to-right 3D reveal (`drawPartial3D`) per epoch.
 
