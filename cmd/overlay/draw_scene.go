@@ -471,16 +471,24 @@ func (g *OverlayApp) drawFloor(screen *ebiten.Image, b *state.BuildingSnapshot, 
 		}
 	}
 
-	// Render the photorealistic 3D architectural floor sprites (columns -> building -> done)
-	// with smooth progressive cross-fade across the 10% epoch stages.
-	drawScaled3D := func(img *ebiten.Image, alpha float32) {
-		if img == nil || alpha <= 0.01 {
+	// Render the 100% coherent 3D isometric floor sprites (columns -> building -> done)
+	// with progressive left-to-right 3D curtain-wall reveal as epochs advance!
+	drawPartial3D := func(img *ebiten.Image, frac float32, alpha float32) {
+		if img == nil || frac <= 0.01 || alpha <= 0.01 {
 			return
+		}
+		if frac > 1 {
+			frac = 1
 		}
 		bw, bh := img.Bounds().Dx(), img.Bounds().Dy()
 		if bw <= 0 || bh <= 0 {
 			return
 		}
+		cropW := int(float32(bw) * frac)
+		if cropW < 2 {
+			return
+		}
+		sub := img.SubImage(image.Rect(0, 0, cropW, bh)).(*ebiten.Image)
 		scale := float64(w) / float64(bw)
 		dh := float32(float64(bh) * scale)
 		dy := y + h - dh + 6
@@ -492,28 +500,28 @@ func (g *OverlayApp) drawFloor(screen *ebiten.Image, b *state.BuildingSnapshot, 
 		} else {
 			op.ColorScale.Scale(alpha, alpha, alpha, alpha)
 		}
-		screen.DrawImage(img, op)
+		screen.DrawImage(sub, op)
 	}
 
 	switch {
 	case prog >= 0.98 && fl.Phase == state.PhaseCompleted:
-		drawScaled3D(g.floorDoneImg, 1.0)
+		drawPartial3D(g.floorDoneImg, 1.0, 1.0)
 	case prog >= 0.85:
 		t := (prog - 0.85) / 0.13
 		if t > 1 {
 			t = 1
 		}
-		drawScaled3D(g.floorBuildImg, 1.0-t)
-		drawScaled3D(g.floorDoneImg, t)
+		drawPartial3D(g.floorBuildImg, 1.0, 1.0)
+		drawPartial3D(g.floorDoneImg, t, 1.0)
 	case prog >= 0.25:
 		t := (prog - 0.25) / 0.60
 		if t > 1 {
 			t = 1
 		}
-		drawScaled3D(g.floorColsImg, 1.0-t*0.4)
-		drawScaled3D(g.floorBuildImg, t)
+		drawPartial3D(g.floorColsImg, 1.0, 1.0)
+		drawPartial3D(g.floorBuildImg, t, 1.0)
 	default:
-		drawScaled3D(g.floorColsImg, 1.0)
+		drawPartial3D(g.floorColsImg, 1.0, 1.0)
 	}
 
 	// Subtle snap flash when a new 10% glass bay locks into place
