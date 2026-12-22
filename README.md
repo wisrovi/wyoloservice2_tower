@@ -31,6 +31,9 @@ bash coverage.sh
 
 ## Changelog
 
+### Version 0.2.7 - 2026-12-22
+- Unified floor construction into a single 10-stage 3D isometric sprite sheet (`floor_iso_sheet.png`) derived directly from `floor_done.png`, eliminating mixed sprite artifacts.
+
 ### Version 0.2.6 - 2026-12-22
 - Constrained indoor silhouettes inside 3D walls, removed moving sweep bars, restored 3D isometric helipad rooftop, fixed per-floor briefcase MLflow artifact links, and added Study ID visibility + clipboard copy.
 
