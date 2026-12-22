@@ -31,6 +31,9 @@ bash coverage.sh
 
 ## Changelog
 
+### Version 0.2.2 - 2026-12-22
+- Redesigned tower proportions into a sleek 6-bay vertical glass skyscraper with tall lobby entrance, 10-step progressive floor construction sheet (`floor_progress_sheet.png`, every 10% of epochs), `easeOutCubic`/`easeInOutSine`/`easeOutBack` modern animations, and natural walking/pausing interior office silhouettes.
+
 ### Version 0.2.1 - 2026-12-22
 - Unified all sprites to a coherent 2.5D frontal-architectural style, added grounded crane mast and continuous scaffold, living office silhouettes inside completed floors, multi-worker + wheelbarrow patrolling, prominent headquarters rooftop with waving flag, `ebiten.WindowPosition()` drag fix, and per-trial MLflow `GetStudyTrialRuns` metrics.
 
