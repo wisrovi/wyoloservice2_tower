@@ -31,6 +31,9 @@ bash coverage.sh
 
 ## Changelog
 
+### Version 0.2.4 - 2026-12-22
+- Unified `floor_done.png` to the exact 3D isometric perspective of `floor_columns.png` / `floor_building.png` and added progressive left-to-right 3D reveal (`drawPartial3D`) per epoch.
+
 ### Version 0.2.3 - 2026-12-22
 - Restored the photorealistic 3D architectural glass floor sprites with smooth progressive cross-fade, sleek ground plinth, and a 4-frame rolling delivery truck (`truck_sheet.png`) with `easeOutCubic` braking.
 
