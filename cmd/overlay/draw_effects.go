@@ -66,108 +66,54 @@ func sliceVerticalSheet(sheet *ebiten.Image, frame, totalFrames int) (*ebiten.Im
 	return sub, w, fh
 }
 
-// drawFoundation3D renders the 2.5D street-level skyscraper lobby podium beneath the building.
+// drawFoundation3D renders a subtle architectural ground plinth/shadow beneath Floor 1
+// so the 3D building sits naturally on the desktop without looking like a stacked container.
 func (g *OverlayApp) drawFoundation3D(screen *ebiten.Image, active *state.BuildingSnapshot, bldX, baseY, bldW float32) {
-	img := g.foundationConcreteImg
-	if active.Phase == state.PhaseEDA || active.Phase == state.PhaseQueued || active.Phase == state.PhaseDispatching {
-		if g.foundationEdaImg != nil {
-			img = g.foundationEdaImg
-		}
-	}
-	if img != nil {
-		bw, bh := img.Bounds().Dx(), img.Bounds().Dy()
-		if bw > 0 && bh > 0 {
-			w := bldW + 24
-			scale := float64(w) / float64(bw)
-			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
-			op.GeoM.Scale(scale, scale)
-			op.GeoM.Translate(float64(bldX-6), float64(baseY-16))
-			screen.DrawImage(img, op)
-		}
-	}
+	// Soft ground shadow + slim architectural concrete curb
+	fillRoundedRect(screen, bldX-8, baseY+2, bldW+26, 8, 4, color.RGBA{15, 23, 42, 130})
+	fillRoundedRect(screen, bldX-4, baseY-2, bldW+18, 6, 3, color.RGBA{51, 65, 85, 210})
+	// Concrete crane footing pad on the right
+	fillRoundedRect(screen, bldX+bldW-4, baseY-4, 20, 7, 2, color.RGBA{100, 116, 139, 235})
 }
 
-// drawContinuousScaffold draws a grounded steel scaffold from baseY up to activeFloorY
-// with side posts, cross-bracing, ladder rungs, and a solid walkway plank under the active floor.
+// drawContinuousScaffold draws a grounded steel scaffold along the 3D building's sides
+// with a subtle isometric catwalk aligned to the active floor slab.
 func (g *OverlayApp) drawContinuousScaffold(screen *ebiten.Image, bldX, baseY, activeFloorY, bldW, floorH float32) {
-	leftX := bldX + 4
-	rightX := bldX + bldW - 4
-	topY := activeFloorY + 4
-	postCol := color.RGBA{148, 163, 184, 190}
-	braceCol := color.RGBA{100, 116, 139, 140}
+	leftX := bldX + 12
+	rightX := bldX + bldW - 12
+	topY := activeFloorY + 6
+	postCol := color.RGBA{148, 163, 184, 155}
+	braceCol := color.RGBA{100, 116, 139, 115}
 
-	vector.StrokeLine(screen, leftX, baseY, leftX, topY, 2.0, postCol, true)
-	vector.StrokeLine(screen, rightX, baseY, rightX, topY, 2.0, postCol, true)
-	vector.StrokeLine(screen, leftX-6, baseY, leftX-6, topY, 1.4, braceCol, true)
+	vector.StrokeLine(screen, leftX, baseY, leftX, topY, 1.6, postCol, true)
+	vector.StrokeLine(screen, rightX, baseY, rightX, topY, 1.6, postCol, true)
+	vector.StrokeLine(screen, leftX-5, baseY, leftX-5, topY, 1.2, braceCol, true)
 
 	for ry := baseY - 8; ry > topY; ry -= 10 {
-		vector.StrokeLine(screen, leftX-6, ry, leftX, ry, 1.2, postCol, true)
+		vector.StrokeLine(screen, leftX-5, ry, leftX, ry, 1.1, postCol, true)
 	}
 
-	for fy := baseY; fy > topY+12; fy -= floorH {
-		ny := fy - floorH
-		if ny < topY {
-			ny = topY
-		}
-		vector.StrokeLine(screen, leftX, fy, leftX+22, ny, 1.1, braceCol, true)
-		vector.StrokeLine(screen, rightX, fy, rightX-22, ny, 1.1, braceCol, true)
-	}
-
-	plankY := activeFloorY + floorH - 4
-	fillRoundedRect(screen, leftX-2, plankY, (rightX-leftX)+4, 3.5, 1.5, color.RGBA{217, 119, 6, 225})
+	// Isometric V-aligned safety rail along the active floor's front edge
+	midX := bldX + bldW*0.5
+	midY := activeFloorY + floorH - 1
+	edgeY := activeFloorY + floorH - 10
+	vector.StrokeLine(screen, leftX, edgeY, midX, midY, 2.2, color.RGBA{148, 163, 184, 185}, true)
+	vector.StrokeLine(screen, midX, midY, rightX, edgeY, 2.2, color.RGBA{148, 163, 184, 185}, true)
 }
 
-// drawGroundCrane renders a complete 2.5D tower crane anchored on the concrete footing pad
-// at baseY with smooth easeInOutSine trolley kinematics and subtle cable pendulum sway.
-func (g *OverlayApp) drawGroundCrane(screen *ebiten.Image, bldX, baseY, roofY, activeFloorY, bldW float32) {
-	mastX := bldX + bldW + 6
-	jibY := roofY - 34
-	yellow := color.RGBA{234, 179, 8, 245}
-	darkYellow := color.RGBA{161, 98, 7, 255}
-	steel := color.RGBA{203, 213, 225, 235}
-
-	vector.StrokeLine(screen, mastX-4, baseY-4, mastX-4, jibY, 2.0, yellow, true)
-	vector.StrokeLine(screen, mastX+4, baseY-4, mastX+4, jibY, 2.0, yellow, true)
-	for y := baseY - 8; y > jibY+6; y -= 12 {
-		vector.StrokeLine(screen, mastX-4, y, mastX+4, y-10, 1.3, darkYellow, true)
-		vector.StrokeLine(screen, mastX+4, y, mastX-4, y-10, 1.3, darkYellow, true)
+// drawCraneMastToGround extends a matching yellow lattice mast from the 3D crane sprite
+// down to the concrete crane footing pad at baseY so the crane is grounded cleanly.
+func (g *OverlayApp) drawCraneMastToGround(screen *ebiten.Image, mastX, baseY, topY float32) {
+	if baseY <= topY {
+		return
 	}
-
-	fillRoundedRect(screen, mastX-9, jibY+2, 12, 12, 2, colDarkSlate)
-	fillRoundedRect(screen, mastX-7, jibY+4, 7, 6, 1, colCyan)
-
-	apexY := jibY - 14
-	jibLeft := bldX + 20
-	jibRight := mastX + 22
-	vector.StrokeLine(screen, mastX, apexY, jibLeft, jibY, 1.4, steel, true)
-	vector.StrokeLine(screen, mastX, apexY, jibRight, jibY, 1.4, steel, true)
-	vector.StrokeLine(screen, mastX-4, jibY, mastX, apexY, 1.8, yellow, true)
-	vector.StrokeLine(screen, mastX+4, jibY, mastX, apexY, 1.8, yellow, true)
-
-	fillRoundedRect(screen, jibLeft, jibY-3, jibRight-jibLeft, 5, 2, yellow)
-	fillRoundedRect(screen, mastX+8, jibY+2, 14, 11, 2, colDarkSlate)
-	g.drawText(screen, "w", float64(mastX+12), float64(jibY+1), 8.5, colCyan)
-
-	// Smooth easeInOutSine trolley travel & subtle cable pendulum sway
-	rawT := 0.5 + 0.5*math.Sin(g.elapsed*0.75)
-	easedX := float32(easeInOutSine(rawT))
-	trolleyX := jibLeft + 20 + easedX*(mastX-jibLeft-38)
-	fillRoundedRect(screen, trolleyX-5, jibY+2, 10, 4, 1, colCyan)
-
-	cycle := math.Mod(g.elapsed*0.42, 1.0)
-	maxDrop := (activeFloorY + 14) - (jibY + 6)
-	if maxDrop < 12 {
-		maxDrop = 12
-	}
-	dropFrac := float32(easeInOutSine(math.Sin(cycle * math.Pi)))
-	swayX := float32(math.Cos(g.elapsed*2.4)) * 2.2 * dropFrac
-	hookX := trolleyX + swayX
-	hookY := jibY + 6 + maxDrop*dropFrac
-
-	vector.StrokeLine(screen, trolleyX, jibY+6, hookX, hookY, 1.5, steel, true)
-	vector.DrawFilledCircle(screen, hookX, hookY, 2.2, yellow, true)
-	if dropFrac < 0.90 {
-		fillRoundedRect(screen, hookX-6, hookY+2, 12, 18, 2, color.RGBA{56, 189, 248, 175})
+	yellow := color.RGBA{234, 179, 8, 235}
+	darkYellow := color.RGBA{161, 98, 7, 245}
+	vector.StrokeLine(screen, mastX-3, baseY-2, mastX-3, topY, 1.6, yellow, true)
+	vector.StrokeLine(screen, mastX+3, baseY-2, mastX+3, topY, 1.6, yellow, true)
+	for y := baseY - 6; y > topY+6; y -= 10 {
+		vector.StrokeLine(screen, mastX-3, y, mastX+3, y-8, 1.1, darkYellow, true)
+		vector.StrokeLine(screen, mastX+3, y, mastX-3, y-8, 1.1, darkYellow, true)
 	}
 }
 
@@ -183,25 +129,16 @@ func (g *OverlayApp) drawCombinedRooftop(screen *ebiten.Image, active *state.Bui
 	}
 	ry := roofY + dropOffset
 
-	if g.rooftopImg != nil {
-		bw, bh := g.rooftopImg.Bounds().Dx(), g.rooftopImg.Bounds().Dy()
-		if bw > 0 && bh > 0 {
-			w := bldW + 22
-			scale := float64(w) / float64(bw)
-			dh := float32(float64(bh) * scale)
-			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
-			op.GeoM.Scale(scale, scale)
-			op.GeoM.Translate(float64(bldX-6), float64(ry-dh+10))
-			screen.DrawImage(g.rooftopImg, op)
-		}
-	}
+	// Clean headquarters rooftop sign bar resting naturally above the 3D glass building
+	fillRoundedRect(screen, bldX+28, ry-46, bldW-56, 30, 8, color.RGBA{15, 23, 42, 235})
+	vector.StrokeLine(screen, bldX+32, ry-46, bldX+bldW-32, ry-46, 1.5, color.RGBA{56, 189, 248, 190}, true)
 
 	if g.flagCorpSheetImg != nil {
 		flagFrame := int(g.elapsed * 5.0)
-		drawSpriteFrame(screen, g.flagCorpSheetImg, flagFrame, 4, bldX+2, ry-56, 32, false)
+		drawSpriteFrame(screen, g.flagCorpSheetImg, flagFrame, 4, bldX+4, ry-60, 32, false)
 	}
 
-	satX, satY := bldX+bldW-14, ry-46
+	satX, satY := bldX+bldW-14, ry-44
 	ring := float32(math.Mod(g.elapsed*12.0, 11.0))
 	alpha := uint8(maxInt(0, 185-int(ring*16)))
 	vector.StrokeCircle(screen, satX, satY, 2.5+ring, 1.3, color.RGBA{52, 211, 153, alpha}, true)
@@ -211,17 +148,17 @@ func (g *OverlayApp) drawCombinedRooftop(screen *ebiten.Image, active *state.Bui
 		bw, bh := g.nfIcon.Bounds().Dx(), g.nfIcon.Bounds().Dy()
 		scale := 24.0 / float64(maxInt(bw, bh))
 		op.GeoM.Scale(scale, scale)
-		op.GeoM.Translate(float64(bldX+36), float64(ry-42))
+		op.GeoM.Translate(float64(bldX+36), float64(ry-43))
 		screen.DrawImage(g.nfIcon, op)
 	}
 	projName := active.StudyName
-	if len(projName) > 14 {
-		projName = projName[:13] + "…"
+	if len(projName) > 15 {
+		projName = projName[:14] + "…"
 	}
-	g.drawText(screen, projName, float64(bldX+64), float64(ry-35), 9.2, colText)
+	g.drawText(screen, projName, float64(bldX+64), float64(ry-36), 9.5, colText)
 
 	if active.NewRecord && g.vipBadgeImg != nil {
-		drawSprite(screen, g.vipBadgeImg, bldX+bldW/2-15, ry-66, 30)
+		drawSprite(screen, g.vipBadgeImg, bldX+bldW/2-15, ry-68, 30)
 	}
 }
 
