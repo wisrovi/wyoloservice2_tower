@@ -31,6 +31,9 @@ bash coverage.sh
 
 ## Changelog
 
+### Version 0.2.1 - 2026-12-22
+- Unified all sprites to a coherent 2.5D frontal-architectural style, added grounded crane mast and continuous scaffold, living office silhouettes inside completed floors, multi-worker + wheelbarrow patrolling, prominent headquarters rooftop with waving flag, `ebiten.WindowPosition()` drag fix, and per-trial MLflow `GetStudyTrialRuns` metrics.
+
 ### Version 0.2.0 - 2026-12-22
 - Added per-trial metrics and MLflow run isolation, construction-metaphor failure classification with animated warning flag and full-floor tooltips, 3D isometric EDA/concrete foundations, combined Avengers-style rooftop with helipad + satellite telemetry + `VIP` badge, larger 3D artifact briefcase, exterior construction hoist, living floor animations, and enriched compact pill mode.
 
