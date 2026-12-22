@@ -2,6 +2,10 @@
 
 All notable changes to `wyoloservice2_tower` will be documented in this file.
 
+## [0.2.7] - 2026-12-22
+### Fixed
+- Replaced dual-sprite cropping during floor construction with a unified 10-stage 3D isometric sprite sheet (`floor_iso_sheet.png`) built directly from `floor_done.png`'s geometry, eliminating visual sprite mixing and showing clean bay-by-bay 3D progress as epochs advance.
+
 ## [0.2.6] - 2026-12-22
 ### Changed
 - Constrained indoor office silhouettes inside the 3D isometric glass walls (`48px` padding + isometric floor slope) and removed the distracting moving sweep bars.
