@@ -153,12 +153,12 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 		return
 	}
 
-	// Active/Inaugurated building floating directly on the transparent desktop (NO outer window card)
-	bldW := float32(216)
+	// Active/Inaugurated skyscraper floating directly on the transparent desktop (NO outer window card)
+	bldW := float32(192)
 	bldX := (float32(g.screenW) - bldW) / 2
-	baseY := float32(g.screenH) - 72
+	baseY := float32(g.screenH) - 74
 
-	// 3D Isometric Foundation directly below the ground floor
+	// 2.5D Lobby / Excavation Podium directly below the ground floor
 	g.drawFoundation3D(screen, active, bldX, baseY, bldW)
 
 	visibleFloors := len(active.Floors)
@@ -168,16 +168,16 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 	if visibleFloors > 5 {
 		visibleFloors = 5
 	}
-	floorH := float32(50)
+	floorH := float32(54)
 
 	// Base drag hit-rect for the site silhouette (added first so floor/menu buttons take priority)
-	siteTop := baseY - float32(visibleFloors)*(floorH+4) - 80
+	siteTop := baseY - float32(visibleFloors)*floorH - 80
 	if siteTop < 6 {
 		siteTop = 6
 	}
-	g.addHit("site_body", bldX-10, siteTop, bldW+20, baseY-siteTop+18, func() {})
+	g.addHit("site_body", bldX-14, siteTop, bldW+28, baseY-siteTop+18, func() {})
 
-	// Draw floors bottom-up: never draw/build floor N until floor N-1 is completely finished (including balcony)
+	// Draw floors bottom-up flush (0 gap) so vertical corner piers & mullions form a continuous tower
 	startIdx := g.floorOffset
 	if len(active.Floors) <= visibleFloors {
 		startIdx = 0
@@ -185,7 +185,7 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 		startIdx = len(active.Floors) - visibleFloors
 	}
 	builtHeight := 0
-	activeFloorY := baseY - (floorH + 4)
+	activeFloorY := baseY - floorH
 	for vi := 0; vi < visibleFloors && startIdx+vi < len(active.Floors); vi++ {
 		fi := startIdx + vi
 		if fi > 0 {
@@ -195,7 +195,7 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 			}
 		}
 		fl := active.Floors[fi]
-		fy := baseY - float32(vi+1)*(floorH+4)
+		fy := baseY - float32(vi+1)*floorH
 		if fl.Phase != state.PhaseCompleted {
 			activeFloorY = fy
 		}
@@ -206,12 +206,12 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 		builtHeight = 1
 	}
 
-	roofY := baseY - float32(builtHeight)*(floorH+4)
+	roofY := baseY - float32(builtHeight)*floorH
 
 	// Sleek modern elevator shaft (▲ / ▼) when > 5 trials
 	if len(active.Floors) > 5 {
 		lx := bldX + bldW + 6
-		shaftH := float32(visibleFloors)*(floorH+4) - 4
+		shaftH := float32(visibleFloors)*floorH - 4
 		fillRoundedRect(screen, lx+6, roofY+18, 2, shaftH-36, 1, colSurface)
 
 		fillRoundedRect(screen, lx, roofY, 16, 16, 5, colGlass)
@@ -408,24 +408,35 @@ func (g *OverlayApp) drawFloor(screen *ebiten.Image, b *state.BuildingSnapshot, 
 		accent = colGold
 	}
 
-	targetProg := float64(fl.Epoch) / float64(maxInt(1, fl.TotalEpochs))
-	if fl.Phase == state.PhaseForensics && targetProg < 0.85 {
-		targetProg = 0.85
-	}
-	if fl.Phase == state.PhaseCompleted {
+	// 10-step progressive floor staging:
+	// Queued: 0.05 (stage 0) | EDA: 0.20 (stage 1) | Training: 0.25..0.85 (stages 2..8 per 10% epochs)
+	// Forensics/Reporting: 0.92 (stage 9) | Completed: 1.00 (finished curtain-wall + living interior)
+	targetProg := 0.05
+	switch fl.Phase {
+	case state.PhaseEDA:
+		targetProg = 0.20
+	case state.PhaseTraining:
+		epFrac := float64(fl.Epoch) / float64(maxInt(1, fl.TotalEpochs))
+		if epFrac < 0 {
+			epFrac = 0
+		}
+		if epFrac > 1 {
+			epFrac = 1
+		}
+		targetProg = 0.25 + 0.60*epFrac
+	case state.PhaseForensics, state.PhaseReporting:
+		targetProg = 0.92
+	case state.PhaseCompleted:
 		targetProg = 1.0
-	}
-	if targetProg > 1.0 {
-		targetProg = 1.0
-	}
-	if fl.Phase == state.PhaseTraining && targetProg < 0.25 {
-		targetProg = 0.25
+	case state.PhaseFailed:
+		epFrac := float64(fl.Epoch) / float64(maxInt(1, fl.TotalEpochs))
+		targetProg = 0.25 + 0.60*epFrac
 	}
 
 	animKey := fmt.Sprintf("%s:%d", b.StudyID, fl.TrialNumber)
 	animProg := g.floorAnim[animKey]
 	if animProg < targetProg {
-		animProg += (1.0 / 60.0) * 0.20 // ~5s smooth staged build from columns -> glass -> balcony
+		animProg += (1.0 / 60.0) * 0.24
 		if animProg > targetProg {
 			animProg = targetProg
 		}
@@ -435,29 +446,58 @@ func (g *OverlayApp) drawFloor(screen *ebiten.Image, b *state.BuildingSnapshot, 
 	g.floorAnim[animKey] = animProg
 	prog := float32(animProg)
 
-	// 3D Isometric Architectural Floor Sprites (Columns -> Mid-Construction -> Completed with Glass Balcony)
-	var floorImg *ebiten.Image
-	switch {
-	case prog >= 0.95 && fl.Phase == state.PhaseCompleted:
-		floorImg = g.floorDoneImg
-	case prog >= 0.35:
-		floorImg = g.floorBuildImg
-	default:
-		floorImg = g.floorColsImg
+	stage := int(animProg * 10.0)
+	if stage > 9 {
+		stage = 9
 	}
-	if floorImg != nil {
-		bw, bh := floorImg.Bounds().Dx(), floorImg.Bounds().Dy()
+	if prevSt, ok := g.floorLastStage[animKey]; !ok || stage > prevSt {
+		g.floorLastStage[animKey] = stage
+		if ok && stage >= 3 {
+			g.floorSparkAt[animKey] = g.elapsed
+		}
+	}
+
+	// Render either the finished skyscraper floor or the 10-step progressive frame
+	if prog >= 0.98 && fl.Phase == state.PhaseCompleted && g.floorDoneImg != nil {
+		bw, bh := g.floorDoneImg.Bounds().Dx(), g.floorDoneImg.Bounds().Dy()
 		if bw > 0 && bh > 0 {
 			scale := float64(w) / float64(bw)
 			dh := float32(float64(bh) * scale)
-			dy := y + h - dh + 6
+			dy := y + h - dh + 3
+			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+			op.GeoM.Scale(scale, scale)
+			op.GeoM.Translate(float64(x), float64(dy))
+			screen.DrawImage(g.floorDoneImg, op)
+		}
+	} else if g.floorProgressSheetImg != nil {
+		sub, fw, fh := sliceVerticalSheet(g.floorProgressSheetImg, stage, 10)
+		if sub != nil && fw > 0 && fh > 0 {
+			scale := float64(w) / float64(fw)
+			dh := float32(float64(fh) * scale)
+			slideY := float32(0)
+			if sparkAt, ok := g.floorSparkAt[animKey]; ok {
+				dt := g.elapsed - sparkAt
+				if dt >= 0 && dt < 0.35 {
+					slideY = -float32(1.0-easeOutCubic(dt/0.35)) * 4.0
+				}
+			}
+			dy := y + h - dh + 3 + slideY
 			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
 			op.GeoM.Scale(scale, scale)
 			op.GeoM.Translate(float64(x), float64(dy))
 			if fl.Phase == state.PhaseFailed && fl.ErrorCategory == state.ErrCatVRAM {
 				op.ColorScale.Scale(0.55, 0.45, 0.50, 1.0)
 			}
-			screen.DrawImage(floorImg, op)
+			screen.DrawImage(sub, op)
+		}
+	}
+
+	// Subtle snap flash when a new 10% glass bay locks into place
+	if sparkAt, ok := g.floorSparkAt[animKey]; ok {
+		dt := g.elapsed - sparkAt
+		if dt >= 0 && dt < 0.45 {
+			a := uint8((1.0 - dt/0.45) * 110)
+			fillRoundedRect(screen, x+10, y+6, w-20, h-10, 4, color.RGBA{125, 211, 252, a})
 		}
 	}
 
