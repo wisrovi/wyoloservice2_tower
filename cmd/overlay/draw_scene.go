@@ -486,57 +486,30 @@ func (g *OverlayApp) drawFloor(screen *ebiten.Image, b *state.BuildingSnapshot, 
 		}
 	}
 
-	// Render the 100% coherent 3D isometric floor sprites (columns -> building -> done)
-	// with progressive left-to-right 3D curtain-wall reveal as epochs advance!
-	drawPartial3D := func(img *ebiten.Image, frac float32, alpha float32) {
-		if img == nil || frac <= 0.01 || alpha <= 0.01 {
-			return
-		}
-		if frac > 1 {
-			frac = 1
-		}
-		bw, bh := img.Bounds().Dx(), img.Bounds().Dy()
-		if bw <= 0 || bh <= 0 {
-			return
-		}
-		cropW := int(float32(bw) * frac)
-		if cropW < 2 {
-			return
-		}
-		sub := img.SubImage(image.Rect(0, 0, cropW, bh)).(*ebiten.Image)
-		scale := float64(w) / float64(bw)
-		dh := float32(float64(bh) * scale)
-		dy := y + h - dh + 6
-		op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
-		op.GeoM.Scale(scale, scale)
-		op.GeoM.Translate(float64(x), float64(dy))
-		if fl.Phase == state.PhaseFailed && fl.ErrorCategory == state.ErrCatVRAM {
-			op.ColorScale.Scale(0.55*alpha, 0.45*alpha, 0.50*alpha, alpha)
-		} else {
-			op.ColorScale.Scale(alpha, alpha, alpha, alpha)
-		}
-		screen.DrawImage(sub, op)
+	// Render ONE single coherent 3D isometric sprite per stage (never mixing two different sprites):
+	// Stages 0..9 from floor_iso_sheet.png -> floor_done.png at 100%.
+	var frameImg *ebiten.Image
+	if prog >= 0.98 && fl.Phase == state.PhaseCompleted && g.floorDoneImg != nil {
+		frameImg = g.floorDoneImg
+	} else if g.floorIsoSheetImg != nil {
+		frameImg, _, _ = sliceVerticalSheet(g.floorIsoSheetImg, stage, 10)
+	} else {
+		frameImg = g.floorColsImg
 	}
-
-	switch {
-	case prog >= 0.98 && fl.Phase == state.PhaseCompleted:
-		drawPartial3D(g.floorDoneImg, 1.0, 1.0)
-	case prog >= 0.85:
-		t := (prog - 0.85) / 0.13
-		if t > 1 {
-			t = 1
+	if frameImg != nil {
+		bw, bh := frameImg.Bounds().Dx(), frameImg.Bounds().Dy()
+		if bw > 0 && bh > 0 {
+			scale := float64(w) / float64(bw)
+			dh := float32(float64(bh) * scale)
+			dy := y + h - dh + 6
+			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+			op.GeoM.Scale(scale, scale)
+			op.GeoM.Translate(float64(x), float64(dy))
+			if fl.Phase == state.PhaseFailed && fl.ErrorCategory == state.ErrCatVRAM {
+				op.ColorScale.Scale(0.55, 0.45, 0.50, 1.0)
+			}
+			screen.DrawImage(frameImg, op)
 		}
-		drawPartial3D(g.floorBuildImg, 1.0, 1.0)
-		drawPartial3D(g.floorDoneImg, t, 1.0)
-	case prog >= 0.25:
-		t := (prog - 0.25) / 0.60
-		if t > 1 {
-			t = 1
-		}
-		drawPartial3D(g.floorColsImg, 1.0, 1.0)
-		drawPartial3D(g.floorBuildImg, t, 1.0)
-	default:
-		drawPartial3D(g.floorColsImg, 1.0, 1.0)
 	}
 
 	// Subtle snap flash when a new 10% glass bay locks into place
