@@ -91,6 +91,7 @@ type OverlayApp struct {
 	briefcaseImg          *ebiten.Image
 	vipBadgeImg           *ebiten.Image
 	flagErrorSheetImg     *ebiten.Image
+	flagCorpSheetImg      *ebiten.Image
 	hoverTip              string
 	floorAnim             map[string]float64
 	inaugurateAt          float64
@@ -152,6 +153,7 @@ func newOverlayApp(wsURL, apiBase, screenshotOut string) *OverlayApp {
 		briefcaseImg:          loadEmbeddedImg("assets/briefcase.png"),
 		vipBadgeImg:           loadEmbeddedImg("assets/vip_badge.png"),
 		flagErrorSheetImg:     loadEmbeddedImg("assets/flag_error_sheet.png"),
+		flagCorpSheetImg:      loadEmbeddedImg("assets/flag_corp_sheet.png"),
 		floorAnim:             make(map[string]float64),
 		sfx:                   newSoundFX(),
 		screenshotOut: screenshotOut,
@@ -253,8 +255,12 @@ func (g *OverlayApp) Update() error {
 
 	cx, cy := ebiten.CursorPosition()
 	clicking := ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
-	scx, scy, _ := getLeftClickPos()
-	relX, relY := float32(scx-g.winX), float32(scy-g.winY)
+	scx, scy, globalClicking := getLeftClickPos()
+	wx, wy := ebiten.WindowPosition()
+	if !g.draggingPlot {
+		g.winX, g.winY = wx, wy
+	}
+	relX, relY := float32(scx-wx), float32(scy-wy)
 
 	overUI := g.draggingPlot || g.isOverInteractive(relX, relY)
 	wantPassthrough := !overUI
@@ -262,12 +268,15 @@ func (g *OverlayApp) Update() error {
 		g.mousePassthrough = wantPassthrough
 		ebiten.SetWindowMousePassthrough(wantPassthrough)
 	}
+	if globalClicking && overUI && !clicking {
+		clicking = true
+	}
 
 	if clicking && !g.wasClicking && overUI {
 		g.draggingPlot = true
 		g.didDrag = false
-		g.dragStartWinX = g.winX
-		g.dragStartWinY = g.winY
+		g.dragStartWinX = wx
+		g.dragStartWinY = wy
 		g.dragStartCurX = scx
 		g.dragStartCurY = scy
 		g.pressLocalX = int(relX)
@@ -287,6 +296,7 @@ func (g *OverlayApp) Update() error {
 		}
 	} else if !clicking && g.wasClicking {
 		g.draggingPlot = false
+		g.winX, g.winY = ebiten.WindowPosition()
 		if !g.didDrag {
 			handled := false
 			for i := len(g.hits) - 1; i >= 0; i-- {
