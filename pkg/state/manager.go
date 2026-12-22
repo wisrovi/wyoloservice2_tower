@@ -247,6 +247,9 @@ func (m *Manager) mergeStudy(ctx context.Context, prev BuildingSnapshot, st clie
 	b.MLflowURL = nonEmpty(st.MLflowURL, b.MLflowURL)
 	b.MLflowRunID = nonEmpty(st.MLflowRunID, b.MLflowRunID)
 	b.MLflowExpID = nonEmpty(st.MLflowExperimentID, b.MLflowExpID)
+	if msg := ExtractErrorMessage(st.ErrorData); msg != "" {
+		b.ErrorMessage = msg
+	}
 
 	if st.RealMetrics != nil {
 		b.VRAMPercent = st.RealMetrics["system/gpu_0_memory_usage_percentage"]
@@ -306,7 +309,26 @@ func (m *Manager) mergeStudy(ctx context.Context, prev BuildingSnapshot, st clie
 	if b.Phase != PhaseQueued {
 		b.OrderTruck.Active = false
 	}
-	b.Floors = buildFloors(b)
+	metricLabel := MetricLabelForTask(b.TaskType, st.Config.Sweeper.Fitness)
+	liveScore := extractLiveMetricScore(st.RealMetrics)
+	b.Floors = buildFloors(b, prev.Floors, metricLabel, liveScore)
+	for i := range b.Floors {
+		if b.Floors[i].RunID != "" && (b.Floors[i].Score == 0 || b.Floors[i].Phase == PhaseFailed) {
+			runStatus, runScore, runErr := m.mlf.GetRunMetricsAndStatus(ctx, b.Floors[i].RunID)
+			if runScore > 0 {
+				b.Floors[i].Score = runScore
+			}
+			if runStatus == "FAILED" || runStatus == "KILLED" {
+				b.Floors[i].Phase = PhaseFailed
+				if runErr != "" {
+					b.Floors[i].ErrorMsg = ExtractErrorMessage(runErr)
+				}
+				cat, _ := ClassifyError(b.Floors[i].ErrorMsg)
+				b.Floors[i].ErrorCategory = cat
+			}
+		}
+	}
+	markChampionFloor(b.Floors)
 
 	if b.Phase == PhaseCompleted && !m.notifiedDone[b.StudyID] {
 		m.notifiedDone[b.StudyID] = true
@@ -417,43 +439,97 @@ func resolvePhase(st client.StudyResponse, b BuildingSnapshot) Phase {
 	return PhaseQueued
 }
 
-func buildFloors(b BuildingSnapshot) []FloorState {
+func buildFloors(b BuildingSnapshot, prevFloors []FloorState, metricLabel string, liveScore float64) []FloorState {
 	total := max(1, b.TotalTrials)
 	floors := make([]FloorState, total)
-	bestScore := -1.0
-	bestIdx := -1
 	for i := 0; i < total; i++ {
+		var prev FloorState
+		if i < len(prevFloors) {
+			prev = prevFloors[i]
+		}
 		fl := FloorState{
-			TrialNumber: i + 1,
-			TotalEpochs: max(1, b.TotalEpochs),
+			TrialNumber:   i + 1,
+			TotalEpochs:   max(1, b.TotalEpochs),
+			MetricLabel:   nonEmpty(prev.MetricLabel, metricLabel),
+			Score:         prev.Score,
+			RunID:         prev.RunID,
+			Artifacts:     prev.Artifacts,
+			ErrorCategory: prev.ErrorCategory,
+			ErrorMsg:      prev.ErrorMsg,
 		}
 		switch {
+		case prev.Phase == PhaseFailed:
+			fl.Phase = PhaseFailed
+			fl.Epoch = prev.Epoch
+			if fl.ErrorCategory == "" {
+				cat, _ := ClassifyError(fl.ErrorMsg)
+				fl.ErrorCategory = cat
+			}
 		case b.Phase == PhaseCompleted || i < b.CompletedTrials:
 			fl.Phase = PhaseCompleted
 			fl.Epoch = fl.TotalEpochs
-			fl.Score = b.BestValue
-			fl.Synced = b.Artifacts.TrainReportPDF != ""
-			fl.RunID = b.MLflowRunID
-			fl.Artifacts = b.Artifacts
+			if fl.Score == 0 && total == 1 {
+				fl.Score = b.BestValue
+			}
+			if fl.RunID == "" {
+				fl.RunID = b.MLflowRunID
+				fl.Artifacts = b.Artifacts
+			}
+			fl.Synced = fl.Artifacts.TrainReportPDF != ""
 		case i == b.CompletedTrials:
 			fl.Phase = b.Phase
 			fl.Epoch = b.ActiveEpoch
-			fl.Score = b.BestValue
-			fl.RunID = b.MLflowRunID
-			fl.Artifacts = b.Artifacts
+			if liveScore > 0 {
+				fl.Score = liveScore
+			} else if b.Phase == PhaseCompleted && fl.Score == 0 {
+				fl.Score = b.BestValue
+			}
+			if b.MLflowRunID != "" {
+				fl.RunID = b.MLflowRunID
+				fl.Artifacts = b.Artifacts
+			}
+			if b.Phase == PhaseFailed {
+				fl.ErrorMsg = nonEmpty(fl.ErrorMsg, b.ErrorMessage)
+				cat, _ := ClassifyError(fl.ErrorMsg)
+				fl.ErrorCategory = cat
+			}
 		default:
 			fl.Phase = PhaseQueued
 		}
-		if fl.Score > bestScore && fl.Score > 0 {
-			bestScore = fl.Score
+		floors[i] = fl
+	}
+	markChampionFloor(floors)
+	return floors
+}
+
+func markChampionFloor(floors []FloorState) {
+	bestScore := 0.0
+	bestIdx := -1
+	for i := range floors {
+		floors[i].IsChampion = false
+		if floors[i].Phase == PhaseFailed {
+			continue
+		}
+		if floors[i].Score > bestScore {
+			bestScore = floors[i].Score
 			bestIdx = i
 		}
-		floors[i] = fl
 	}
 	if bestIdx >= 0 {
 		floors[bestIdx].IsChampion = true
 	}
-	return floors
+}
+
+func extractLiveMetricScore(m map[string]float64) float64 {
+	if m == nil {
+		return 0
+	}
+	for _, k := range []string{"metrics/mAP50-95(B)", "metrics/mAP50-95B", "metrics/mAP50(B)", "metrics/mAP50B", "metrics/mAP50(M)", "metrics/mAP50M", "metrics/accuracy_top1", "fitness"} {
+		if v := m[k]; v > 0 {
+			return v
+		}
+	}
+	return 0
 }
 
 func extractLosses(m map[string]float64) (float64, float64) {
