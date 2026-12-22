@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -336,20 +337,29 @@ func (m *Manager) mergeStudy(ctx context.Context, prev BuildingSnapshot, st clie
 		}
 	}
 	for i := range b.Floors {
-		if b.Floors[i].RunID != "" && (b.Floors[i].Score == 0 || b.Floors[i].Phase == PhaseFailed) {
-			runStatus, runScore, runErr := m.mlf.GetRunMetricsAndStatus(ctx, b.Floors[i].RunID)
-			if runScore > 0 {
-				b.Floors[i].Score = runScore
-			}
-			if runStatus == "FAILED" || runStatus == "KILLED" {
-				b.Floors[i].Phase = PhaseFailed
-				if runErr != "" {
-					b.Floors[i].ErrorMsg = ExtractErrorMessage(runErr)
+		if b.Floors[i].RunID != "" {
+			if b.Floors[i].Score == 0 || b.Floors[i].Phase == PhaseFailed {
+				runStatus, runScore, runErr := m.mlf.GetRunMetricsAndStatus(ctx, b.Floors[i].RunID)
+				if runScore > 0 {
+					b.Floors[i].Score = runScore
 				}
-				cat, _ := ClassifyError(b.Floors[i].ErrorMsg)
-				b.Floors[i].ErrorCategory = cat
+				if runStatus == "FAILED" || runStatus == "KILLED" {
+					b.Floors[i].Phase = PhaseFailed
+					if runErr != "" {
+						b.Floors[i].ErrorMsg = ExtractErrorMessage(runErr)
+					}
+					cat, _ := ClassifyError(b.Floors[i].ErrorMsg)
+					b.Floors[i].ErrorCategory = cat
+				}
+			}
+			if b.Floors[i].Artifacts.TrainReportPDF == "" || b.Floors[i].Artifacts.EdaPDF == "" {
+				b.Floors[i].Artifacts = m.fetchArtifacts(ctx, b.Floors[i].RunID, b.Floors[i].Artifacts)
+				b.Floors[i].Synced = b.Floors[i].Artifacts.TrainReportPDF != ""
 			}
 		}
+	}
+	if b.MLflowURL == "" && b.MLflowExpID != "" && b.MLflowRunID != "" {
+		b.MLflowURL = fmt.Sprintf("%s/#/experiments/%s/runs/%s", m.cfg.BaseMLflowURL(), b.MLflowExpID, b.MLflowRunID)
 	}
 	markChampionFloor(b.Floors)
 
