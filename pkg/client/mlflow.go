@@ -214,3 +214,70 @@ func (c *MLflowClient) GetLatestEpoch(ctx context.Context, runID string) int {
 	}
 	return maxStep
 }
+
+// GetRunMetricsAndStatus fetches an individual MLflow run's status, primary score, and error note if any.
+func (c *MLflowClient) GetRunMetricsAndStatus(ctx context.Context, runID string) (string, float64, string) {
+	if runID == "" {
+		return "", 0, ""
+	}
+	u := fmt.Sprintf("%s/api/2.0/mlflow/runs/get?run_id=%s", c.baseURL, url.QueryEscape(runID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return "", 0, ""
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", 0, ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return "", 0, ""
+	}
+	var payload struct {
+		Run struct {
+			Info struct {
+				Status string `json:"status"`
+			} `json:"info"`
+			Data struct {
+				Metrics []struct {
+					Key   string  `json:"key"`
+					Value float64 `json:"value"`
+				} `json:"metrics"`
+				Tags []struct {
+					Key   string `json:"key"`
+					Value string `json:"value"`
+				} `json:"tags"`
+			} `json:"data"`
+		} `json:"run"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return "", 0, ""
+	}
+	var score float64
+	priority := []string{
+		"metrics/mAP50-95(B)", "metrics/mAP50-95B",
+		"metrics/mAP50(B)", "metrics/mAP50B",
+		"metrics/mAP50(M)", "metrics/mAP50M",
+		"metrics/accuracy_top1", "fitness",
+	}
+	metricMap := make(map[string]float64, len(payload.Run.Data.Metrics))
+	for _, m := range payload.Run.Data.Metrics {
+		metricMap[m.Key] = m.Value
+	}
+	for _, k := range priority {
+		if v, ok := metricMap[k]; ok && v > 0 {
+			score = v
+			break
+		}
+	}
+	var errMsg string
+	for _, t := range payload.Run.Data.Tags {
+		if t.Key == "error" || t.Key == "error_message" || t.Key == "mlflow.note.content" {
+			if t.Value != "" {
+				errMsg = t.Value
+				break
+			}
+		}
+	}
+	return payload.Run.Info.Status, score, errMsg
+}
