@@ -31,6 +31,9 @@ bash coverage.sh
 
 ## Changelog
 
+### Version 0.2.6 - 2026-12-22
+- Constrained indoor silhouettes inside 3D walls, removed moving sweep bars, restored 3D isometric helipad rooftop, fixed per-floor briefcase MLflow artifact links, and added Study ID visibility + clipboard copy.
+
 ### Version 0.2.5 - 2026-12-22
 - Added an animated 4-frame 3D order mailbox (`mailbox_sheet.png`) to the idle `+ Train` badge with waving flag, status LED, and hover envelope peek.
 
