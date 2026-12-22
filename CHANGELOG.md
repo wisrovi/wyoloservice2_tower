@@ -2,6 +2,11 @@
 
 All notable changes to `wyoloservice2_tower` will be documented in this file.
 
+## [0.2.2] - 2026-12-22
+### Changed
+- Redesigned building proportions (`bldW=192`, `floorH=54`, flush stacking) into a sleek 6-bay vertical glass curtain-wall skyscraper with a tall glass lobby podium (`foundation_concrete.png`) instead of wide horizontal train-car blocks.
+- Added a 10-stage progressive floor sprite sheet (`floor_progress_sheet.png`) advancing smoothly per 10% of epochs, with `easeOutCubic` glass panel lock-in glow, `easeInOutSine` crane kinematics with pendulum cable sway, `easeOutBack` rooftop entrance, natural walking/pausing office silhouettes, and gravity-faded welding sparks.
+
 ## [0.2.1] - 2026-12-22
 ### Changed
 - Unified all building sprites (`floor_columns`, `floor_building`, `floor_done`, `foundation_eda`, `foundation_concrete`, `rooftop_combined`, `flag_corp_sheet`) into a single coherent 2.5D frontal-architectural perspective.
