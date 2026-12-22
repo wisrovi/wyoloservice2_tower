@@ -281,3 +281,106 @@ func (c *MLflowClient) GetRunMetricsAndStatus(ctx context.Context, runID string)
 	}
 	return payload.Run.Info.Status, score, errMsg
 }
+
+// TrialRunSummary holds per-trial telemetry fetched from MLflow runs/search.
+type TrialRunSummary struct {
+	RunID    string
+	Status   string
+	Score    float64
+	ErrorMsg string
+}
+
+// GetStudyTrialRuns returns matching runs in experimentID ordered oldest-to-newest
+// so each Optuna trial floor maps to its own individual MLflow run and score.
+func (c *MLflowClient) GetStudyTrialRuns(ctx context.Context, experimentID, studyName string) []TrialRunSummary {
+	if experimentID == "" {
+		return nil
+	}
+	body, _ := json.Marshal(map[string]any{
+		"experiment_ids": []string{experimentID},
+		"max_results":    50,
+		"order_by":       []string{"attributes.start_time ASC"},
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/2.0/mlflow/runs/search", bytes.NewReader(body))
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil
+	}
+	var payload struct {
+		Runs []struct {
+			Info struct {
+				RunID  string `json:"run_id"`
+				Status string `json:"status"`
+			} `json:"info"`
+			Data struct {
+				Metrics []struct {
+					Key   string  `json:"key"`
+					Value float64 `json:"value"`
+				} `json:"metrics"`
+				Tags []struct {
+					Key   string `json:"key"`
+					Value string `json:"value"`
+				} `json:"tags"`
+			} `json:"data"`
+		} `json:"runs"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil
+	}
+	priority := []string{
+		"metrics/mAP50-95(B)", "metrics/mAP50-95B",
+		"metrics/mAP50(B)", "metrics/mAP50B",
+		"metrics/mAP50(M)", "metrics/mAP50M",
+		"metrics/accuracy_top1", "fitness",
+	}
+	var out []TrialRunSummary
+	for _, r := range payload.Runs {
+		runName := ""
+		errMsg := ""
+		isParent := false
+		for _, t := range r.Data.Tags {
+			switch t.Key {
+			case "mlflow.runName":
+				runName = t.Value
+			case "error", "error_message", "mlflow.note.content":
+				if errMsg == "" && t.Value != "" {
+					errMsg = t.Value
+				}
+			case "optuna_study_parent":
+				isParent = true
+			}
+		}
+		if isParent {
+			continue
+		}
+		if studyName != "" && runName != "" && !strings.Contains(strings.ToLower(runName), strings.ToLower(studyName)) && !strings.Contains(strings.ToLower(runName), "trial") {
+			continue
+		}
+		metricMap := make(map[string]float64, len(r.Data.Metrics))
+		for _, m := range r.Data.Metrics {
+			metricMap[m.Key] = m.Value
+		}
+		var score float64
+		for _, k := range priority {
+			if v, ok := metricMap[k]; ok && v > 0 {
+				score = v
+				break
+			}
+		}
+		out = append(out, TrialRunSummary{
+			RunID:    r.Info.RunID,
+			Status:   r.Info.Status,
+			Score:    score,
+			ErrorMsg: errMsg,
+		})
+	}
+	return out
+}
