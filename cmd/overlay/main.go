@@ -85,6 +85,7 @@ type OverlayApp struct {
 	floorColsImg          *ebiten.Image
 	floorBuildImg         *ebiten.Image
 	floorDoneImg          *ebiten.Image
+	floorProgressSheetImg *ebiten.Image
 	rooftopImg            *ebiten.Image
 	foundationEdaImg      *ebiten.Image
 	foundationConcreteImg *ebiten.Image
@@ -94,6 +95,8 @@ type OverlayApp struct {
 	flagCorpSheetImg      *ebiten.Image
 	hoverTip              string
 	floorAnim             map[string]float64
+	floorLastStage        map[string]int
+	floorSparkAt          map[string]float64
 	inaugurateAt          float64
 	prefs                 state.OverlayPreferences
 	sfx                   *soundFX
@@ -147,6 +150,7 @@ func newOverlayApp(wsURL, apiBase, screenshotOut string) *OverlayApp {
 		floorColsImg:          loadEmbeddedImg("assets/floor_columns.png"),
 		floorBuildImg:         loadEmbeddedImg("assets/floor_building.png"),
 		floorDoneImg:          loadEmbeddedImg("assets/floor_done.png"),
+		floorProgressSheetImg: loadEmbeddedImg("assets/floor_progress_sheet.png"),
 		rooftopImg:            loadEmbeddedImg("assets/rooftop_combined.png"),
 		foundationEdaImg:      loadEmbeddedImg("assets/foundation_eda.png"),
 		foundationConcreteImg: loadEmbeddedImg("assets/foundation_concrete.png"),
@@ -155,6 +159,8 @@ func newOverlayApp(wsURL, apiBase, screenshotOut string) *OverlayApp {
 		flagErrorSheetImg:     loadEmbeddedImg("assets/flag_error_sheet.png"),
 		flagCorpSheetImg:      loadEmbeddedImg("assets/flag_corp_sheet.png"),
 		floorAnim:             make(map[string]float64),
+		floorLastStage:        make(map[string]int),
+		floorSparkAt:          make(map[string]float64),
 		sfx:                   newSoundFX(),
 		screenshotOut: screenshotOut,
 	}
