@@ -2,6 +2,15 @@
 
 All notable changes to `wyoloservice2_tower` will be documented in this file.
 
+## [0.2.1] - 2026-12-22
+### Changed
+- Unified all building sprites (`floor_columns`, `floor_building`, `floor_done`, `foundation_eda`, `foundation_concrete`, `rooftop_combined`, `flag_corp_sheet`) into a single coherent 2.5D frontal-architectural perspective.
+- Replaced floating left hoist with a grounded continuous scaffold + access ladder + safety walkway, and anchored the tower crane mast to the ground concrete footing pad.
+- Added 2 walking office silhouettes and room lighting inside completed floors, multi-worker patrolling + wheelbarrow across active floors, and a prominent headquarters rooftop marquee with large project icon, readable name, and continuously waving corporate flag.
+### Fixed
+- Fixed window drag/interaction loss after moving the overlay by syncing hit-testing to `ebiten.WindowPosition()`.
+- Added `MLflowClient.GetStudyTrialRuns` so each Optuna trial floor resolves its own individual MLflow run and metric score.
+
 ## [0.2.0] - 2026-12-22
 ### Added
 - Per-trial metrics (`MetricLabel` + individual `Score`/`RunID`/`Artifacts` preservation), construction-metaphor failure classifier (`ErrCatData`, `ErrCatVRAM`, `ErrCatNaN`, `ErrCatTimeout`, `ErrCatConfig`, `ErrCatGeneric`), and MLflow `GetRunMetricsAndStatus`.
