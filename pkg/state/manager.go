@@ -211,7 +211,7 @@ func (m *Manager) mergeStudy(ctx context.Context, prev BuildingSnapshot, st clie
 	if st.TotalTrials != nil && *st.TotalTrials > 0 {
 		b.TotalTrials = *st.TotalTrials
 	}
-	if st.CompletedTrials != nil {
+	if st.CompletedTrials != nil && *st.CompletedTrials > b.CompletedTrials {
 		b.CompletedTrials = *st.CompletedTrials
 	}
 	if st.Config.Train.Epochs > 0 {
