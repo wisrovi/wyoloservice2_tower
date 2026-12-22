@@ -30,17 +30,31 @@ type ArtifactsMap struct {
 	InferenceExamples []string `json:"inference_examples,omitempty"`
 }
 
+// Error category constants for construction-metaphor floor failure badges.
+const (
+	ErrCatNone    = ""
+	ErrCatData    = "data"
+	ErrCatVRAM    = "vram"
+	ErrCatNaN     = "nan"
+	ErrCatTimeout = "timeout"
+	ErrCatConfig  = "config"
+	ErrCatGeneric = "generic"
+)
+
 // FloorState describes one Optuna trial floor on the building.
 type FloorState struct {
-	TrialNumber int          `json:"trial_number"`
-	Phase       Phase        `json:"phase"`
-	Epoch       int          `json:"epoch"`
-	TotalEpochs int          `json:"total_epochs"`
-	Score       float64      `json:"score"`
-	IsChampion  bool         `json:"is_champion"`
-	Synced      bool         `json:"synced"`
-	RunID       string       `json:"run_id,omitempty"`
-	Artifacts   ArtifactsMap `json:"artifacts"`
+	TrialNumber   int          `json:"trial_number"`
+	Phase         Phase        `json:"phase"`
+	Epoch         int          `json:"epoch"`
+	TotalEpochs   int          `json:"total_epochs"`
+	Score         float64      `json:"score"`
+	MetricLabel   string       `json:"metric_label,omitempty"`
+	IsChampion    bool         `json:"is_champion"`
+	Synced        bool         `json:"synced"`
+	RunID         string       `json:"run_id,omitempty"`
+	ErrorCategory string       `json:"error_category,omitempty"`
+	ErrorMsg      string       `json:"error_msg,omitempty"`
+	Artifacts     ArtifactsMap `json:"artifacts"`
 }
 
 // LossPoint records one epoch loss snapshot for X-Ray floor inspection.
