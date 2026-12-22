@@ -2,6 +2,16 @@
 
 All notable changes to `wyoloservice2_tower` will be documented in this file.
 
+## [0.2.0] - 2026-12-22
+### Added
+- Per-trial metrics (`MetricLabel` + individual `Score`/`RunID`/`Artifacts` preservation), construction-metaphor failure classifier (`ErrCatData`, `ErrCatVRAM`, `ErrCatNaN`, `ErrCatTimeout`, `ErrCatConfig`, `ErrCatGeneric`), and MLflow `GetRunMetricsAndStatus`.
+- New 3D isometric sprites: combined Avengers-style rooftop (`rooftop_combined.png` with helipad + satellite dish + central pedestal), 3D EDA/concrete foundations (`foundation_eda.png`, `foundation_concrete.png`), larger 3D briefcase (`briefcase.png`), golden `VIP` badge (`vip_badge.png`), and 4-frame waving error flag (`flag_error_sheet.png`).
+- Living floor overlays (window lights, glass sheen, inauguration cascade, welding sparks, exterior hoist, purple XAI scanner beam), clickable failed-floor menu + full-floor tooltips, failure audio alert, and enriched compact pill mode.
+
+## [0.1.1] - 2026-12-22
+### Fixed
+- Preserved user-toggled `DiscreteMode` (Compact Pill Mode) and selected building (`ActiveIdx`) across WebSocket snapshot updates in `cmd/overlay`, preventing the collapsed pill from uncollapsing automatically.
+
 ## [0.1.0] - 2026-12-21
 ### Added
 - Initial architecture for **NeuralForge Tower (`wTower`)**: standalone Go host daemon (`cmd/wtower`), HTTP/WebSocket local gateway (`127.0.0.1:48731`), NeuralForge Kubernetes API (`32442`) + MLflow (`23435`) clients, and Ebiten click-through desktop building overlay (`cmd/overlay`).
