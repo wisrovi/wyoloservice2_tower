@@ -71,3 +71,14 @@ func (s *soundFX) PlayInaugurate(enabled bool) {
 		s.playTone(783.99, 0.22, 0.18)
 	}()
 }
+
+// PlayFloorFailed plays a subtle two-note alert when a trial or study fails.
+func (s *soundFX) PlayFloorFailed(enabled bool) {
+	if !enabled {
+		return
+	}
+	go func() {
+		s.playTone(246.94, 0.12, 0.14)
+		s.playTone(185.00, 0.18, 0.14)
+	}()
+}
