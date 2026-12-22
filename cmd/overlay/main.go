@@ -88,6 +88,7 @@ type OverlayApp struct {
 	floorBuildImg         *ebiten.Image
 	floorDoneImg          *ebiten.Image
 	floorProgressSheetImg *ebiten.Image
+	floorIsoSheetImg      *ebiten.Image
 	rooftopImg            *ebiten.Image
 	foundationEdaImg      *ebiten.Image
 	foundationConcreteImg *ebiten.Image
@@ -155,6 +156,7 @@ func newOverlayApp(wsURL, apiBase, screenshotOut string) *OverlayApp {
 		floorBuildImg:         loadEmbeddedImg("assets/floor_building.png"),
 		floorDoneImg:          loadEmbeddedImg("assets/floor_done.png"),
 		floorProgressSheetImg: loadEmbeddedImg("assets/floor_progress_sheet.png"),
+		floorIsoSheetImg:      loadEmbeddedImg("assets/floor_iso_sheet.png"),
 		rooftopImg:            loadEmbeddedImg("assets/rooftop_combined.png"),
 		foundationEdaImg:      loadEmbeddedImg("assets/foundation_eda.png"),
 		foundationConcreteImg: loadEmbeddedImg("assets/foundation_concrete.png"),
