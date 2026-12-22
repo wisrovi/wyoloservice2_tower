@@ -129,36 +129,49 @@ func (g *OverlayApp) drawCombinedRooftop(screen *ebiten.Image, active *state.Bui
 	}
 	ry := roofY + dropOffset
 
-	// Clean headquarters rooftop sign bar resting naturally above the 3D glass building
-	fillRoundedRect(screen, bldX+28, ry-46, bldW-56, 30, 8, color.RGBA{15, 23, 42, 235})
-	vector.StrokeLine(screen, bldX+32, ry-46, bldX+bldW-32, ry-46, 1.5, color.RGBA{56, 189, 248, 190}, true)
+	// 3D Isometric Helipad Rooftop matching floor_done.png's exact perspective
+	if g.rooftopImg != nil {
+		bw, bh := g.rooftopImg.Bounds().Dx(), g.rooftopImg.Bounds().Dy()
+		if bw > 0 && bh > 0 {
+			scale := float64(bldW) / float64(bw)
+			dh := float32(float64(bh) * scale)
+			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+			op.GeoM.Scale(scale, scale)
+			op.GeoM.Translate(float64(bldX), float64(ry-dh+34))
+			screen.DrawImage(g.rooftopImg, op)
+		}
+	}
+
+	// Clean headquarters sign bar resting above the helipad crown
+	fillRoundedRect(screen, bldX+32, ry-62, bldW-64, 28, 8, color.RGBA{15, 23, 42, 235})
+	vector.StrokeLine(screen, bldX+36, ry-62, bldX+bldW-36, ry-62, 1.5, color.RGBA{56, 189, 248, 190}, true)
 
 	if g.flagCorpSheetImg != nil {
 		flagFrame := int(g.elapsed * 5.0)
-		drawSpriteFrame(screen, g.flagCorpSheetImg, flagFrame, 4, bldX+4, ry-60, 32, false)
+		drawSpriteFrame(screen, g.flagCorpSheetImg, flagFrame, 4, bldX+6, ry-68, 30, false)
 	}
 
-	satX, satY := bldX+bldW-14, ry-44
-	ring := float32(math.Mod(g.elapsed*12.0, 11.0))
-	alpha := uint8(maxInt(0, 185-int(ring*16)))
+	satX, satY := bldX+bldW-58, ry-46
+	ring := float32(math.Mod(g.elapsed*12.0, 10.0))
+	alpha := uint8(maxInt(0, 185-int(ring*18)))
 	vector.StrokeCircle(screen, satX, satY, 2.5+ring, 1.3, color.RGBA{52, 211, 153, alpha}, true)
 
 	if g.nfIcon != nil {
 		op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
 		bw, bh := g.nfIcon.Bounds().Dx(), g.nfIcon.Bounds().Dy()
-		scale := 24.0 / float64(maxInt(bw, bh))
+		scale := 22.0 / float64(maxInt(bw, bh))
 		op.GeoM.Scale(scale, scale)
-		op.GeoM.Translate(float64(bldX+36), float64(ry-43))
+		op.GeoM.Translate(float64(bldX+38), float64(ry-59))
 		screen.DrawImage(g.nfIcon, op)
 	}
 	projName := active.StudyName
-	if len(projName) > 15 {
-		projName = projName[:14] + "…"
+	if len(projName) > 14 {
+		projName = projName[:13] + "…"
 	}
-	g.drawText(screen, projName, float64(bldX+64), float64(ry-36), 9.5, colText)
+	g.drawText(screen, projName, float64(bldX+64), float64(ry-52), 9.2, colText)
 
 	if active.NewRecord && g.vipBadgeImg != nil {
-		drawSprite(screen, g.vipBadgeImg, bldX+bldW/2-15, ry-68, 30)
+		drawSprite(screen, g.vipBadgeImg, bldX+bldW/2-15, ry-84, 30)
 	}
 }
 
@@ -176,7 +189,8 @@ func (g *OverlayApp) drawFloorLifeOverlays(screen *ebiten.Image, b *state.Buildi
 				a := uint8(14 + phase*36)
 				fillRoundedRect(screen, wx, wy, 48, 34, 2, color.RGBA{254, 240, 138, a})
 			}
-			// 2 office people walking leisurely (15-18s per crossing) and pausing at desks
+			// 2 office people walking leisurely (15-18s per crossing) strictly inside the 3D glass walls
+			pad := float32(48)
 			for p := 0; p < 2; p++ {
 				cycleHz := 1.0 / (38.0 + float64(p)*6.0)
 				cycle := math.Mod(g.elapsed*cycleHz+float64(fl.TrialNumber)*0.37+float64(p)*0.5, 1.0)
@@ -194,26 +208,21 @@ func (g *OverlayApp) drawFloorLifeOverlays(screen *ebiten.Image, b *state.Buildi
 					u = 0.0
 					walking = false
 				}
-				px := x + 22 + float32(u)*(w-56)
-				py := y + h - 18
-				colSil := color.RGBA{226, 232, 240, 175}
+				px := x + pad + float32(u)*(w-pad*2)
+				dxCenter := float32(math.Abs(float64(px - (x + w*0.5))))
+				py := y + h - 14 - dxCenter*0.10
+				colSil := color.RGBA{226, 232, 240, 185}
 				if p == 1 {
-					colSil = color.RGBA{125, 211, 252, 175}
+					colSil = color.RGBA{125, 211, 252, 185}
 				}
-				vector.DrawFilledCircle(screen, px, py-4, 2.3, colSil, true)
-				fillRoundedRect(screen, px-2, py-1, 4, 6, 1.5, colSil)
+				vector.DrawFilledCircle(screen, px, py-4, 2.2, colSil, true)
+				fillRoundedRect(screen, px-1.8, py-1, 3.6, 5.5, 1.4, colSil)
 				stride := float32(0)
 				if walking {
-					stride = float32(math.Sin(g.elapsed*2.6+float64(p)) * 1.4)
+					stride = float32(math.Sin(g.elapsed*2.6+float64(p)) * 1.3)
 				}
-				vector.StrokeLine(screen, px-1, py+5, px-1+stride, py+9, 1.2, colSil, true)
-				vector.StrokeLine(screen, px+1, py+5, px+1-stride, py+9, 1.2, colSil, true)
-			}
-			// Periodic diagonal glass sheen sweep
-			cycle := math.Mod(g.elapsed+float64(fl.TrialNumber)*0.6, 6.0)
-			if cycle < 1.2 {
-				sx := x + 16 + float32(easeInOutSine(cycle/1.2))*(w-48)
-				vector.StrokeLine(screen, sx, y+8, sx+10, y+h-10, 2.5, color.RGBA{255, 255, 255, 42}, true)
+				vector.StrokeLine(screen, px-0.8, py+4.5, px-0.8+stride, py+8, 1.1, colSil, true)
+				vector.StrokeLine(screen, px+0.8, py+4.5, px+0.8-stride, py+8, 1.1, colSil, true)
 			}
 		}
 		// Sequential bottom-up inauguration cascade glow
@@ -225,8 +234,9 @@ func (g *OverlayApp) drawFloorLifeOverlays(screen *ebiten.Image, b *state.Buildi
 			}
 		}
 	case state.PhaseForensics:
-		scanX := x + 16 + float32(easeInOutSine(0.5+0.5*math.Sin(g.elapsed*2.6)))*(w-32)
-		vector.StrokeLine(screen, scanX, y+8, scanX, y+h-8, 3.0, color.RGBA{168, 85, 247, 175}, true)
+		// Soft breathing purple aura while XAI / LLM evaluates the model (no distracting moving bar)
+		a := uint8(24 + 22*(0.5+0.5*math.Sin(g.elapsed*2.5)))
+		fillRoundedRect(screen, x+32, y+10, w-64, h-18, 6, color.RGBA{168, 85, 247, a})
 	case state.PhaseFailed:
 		g.drawFloorFailureEffect(screen, fl.ErrorCategory, x, y, w, h)
 	}
