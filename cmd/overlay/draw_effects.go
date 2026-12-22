@@ -176,19 +176,20 @@ func (g *OverlayApp) drawFloorLifeOverlays(screen *ebiten.Image, b *state.Buildi
 				a := uint8(14 + phase*36)
 				fillRoundedRect(screen, wx, wy, 48, 34, 2, color.RGBA{254, 240, 138, a})
 			}
-			// 2 office people walking smoothly and pausing briefly at desks
+			// 2 office people walking leisurely (15-18s per crossing) and pausing at desks
 			for p := 0; p < 2; p++ {
-				cycle := math.Mod(g.elapsed*0.24+float64(fl.TrialNumber)*0.37+float64(p)*0.5, 1.0)
+				cycleHz := 1.0 / (38.0 + float64(p)*6.0)
+				cycle := math.Mod(g.elapsed*cycleHz+float64(fl.TrialNumber)*0.37+float64(p)*0.5, 1.0)
 				var u float64
 				walking := true
 				switch {
-				case cycle < 0.35:
-					u = easeInOutSine(cycle / 0.35)
+				case cycle < 0.40:
+					u = easeInOutSine(cycle / 0.40)
 				case cycle < 0.50:
 					u = 1.0
 					walking = false
-				case cycle < 0.85:
-					u = 1.0 - easeInOutSine((cycle-0.50)/0.35)
+				case cycle < 0.90:
+					u = 1.0 - easeInOutSine((cycle-0.50)/0.40)
 				default:
 					u = 0.0
 					walking = false
@@ -203,7 +204,7 @@ func (g *OverlayApp) drawFloorLifeOverlays(screen *ebiten.Image, b *state.Buildi
 				fillRoundedRect(screen, px-2, py-1, 4, 6, 1.5, colSil)
 				stride := float32(0)
 				if walking {
-					stride = float32(math.Sin(g.elapsed*7.0+float64(p)) * 1.9)
+					stride = float32(math.Sin(g.elapsed*2.6+float64(p)) * 1.4)
 				}
 				vector.StrokeLine(screen, px-1, py+5, px-1+stride, py+9, 1.2, colSil, true)
 				vector.StrokeLine(screen, px+1, py+5, px+1-stride, py+9, 1.2, colSil, true)
