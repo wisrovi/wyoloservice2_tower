@@ -17,8 +17,18 @@ type TowerConfig struct {
 	TowerPort       int    `json:"towerPort"`
 	SoundEnabled    bool   `json:"soundEnabled"`
 	DiscreteMode    bool   `json:"discreteMode"`
-	WpokemonHookURL string `json:"wpokemonHookUrl,omitempty"`
-	CdnURL          string `json:"cdnUrl,omitempty"`
+	WpokemonHookURL   string `json:"wpokemonHookUrl,omitempty"`
+	CdnURL            string `json:"cdnUrl,omitempty"`
+	DemoButtonVisible *bool  `json:"demoButtonVisible,omitempty"`
+}
+
+// ShowDemoButton reports whether the visual hammer emulator button should be shown.
+// Defaults to false; the underlying /demo/step engine always remains active even when hidden.
+func (c TowerConfig) ShowDemoButton() bool {
+	if c.DemoButtonVisible == nil {
+		return false
+	}
+	return *c.DemoButtonVisible
 }
 
 // DefaultConfig returns production defaults targeting the Kubernetes NodePort API and MLflow.
