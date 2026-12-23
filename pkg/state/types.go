@@ -20,11 +20,13 @@ const (
 // ArtifactsMap holds MLflow artifact paths for a study/trial.
 type ArtifactsMap struct {
 	EdaPDF            string   `json:"eda_pdf,omitempty"`
+	EdaHTML           string   `json:"eda_html,omitempty"`
 	EdaDOCX           string   `json:"eda_docx,omitempty"`
 	EdaJSON           string   `json:"eda_json,omitempty"`
 	EdaSuggestedYAML  string   `json:"eda_suggested_yaml,omitempty"`
 	CleanDatasetPy    string   `json:"clean_dataset_py,omitempty"`
 	TrainReportPDF    string   `json:"train_report_pdf,omitempty"`
+	TrainReportHTML   string   `json:"train_report_html,omitempty"`
 	TrainReportDOCX   string   `json:"train_report_docx,omitempty"`
 	ConfigTrainYAML   string   `json:"config_train_yaml,omitempty"`
 	InferenceExamples []string `json:"inference_examples,omitempty"`
@@ -86,6 +88,7 @@ type BuildingSnapshot struct {
 	TaskType         string       `json:"task_type"` // detect, segment, classify
 	Phase            Phase        `json:"phase"`
 	WorkerHost       string       `json:"worker_host"`
+	ActiveTrialID    string       `json:"active_trial_id,omitempty"`
 	ActiveEpoch      int          `json:"active_epoch"`
 	TotalEpochs      int          `json:"total_epochs"`
 	CompletedTrials  int          `json:"completed_trials"`
@@ -135,7 +138,11 @@ type TowerSnapshot struct {
 	Buildings     []BuildingSnapshot `json:"buildings"`
 	ActiveIdx     int                `json:"active_idx"`
 	Skyline       []SkylineEntry     `json:"skyline"`
-	DiscreteMode  bool               `json:"discrete_mode"`
-	SoundEnabled  bool               `json:"sound_enabled"`
-	Sequence      int64              `json:"sequence"`
+	DiscreteMode      bool               `json:"discrete_mode"`
+	SoundEnabled      bool               `json:"sound_enabled"`
+	DemoActive        bool               `json:"demo_active"`
+	DemoStep          int                `json:"demo_step"`
+	DemoLabel         string             `json:"demo_label,omitempty"`
+	DemoButtonVisible bool               `json:"demo_button_visible"`
+	Sequence          int64              `json:"sequence"`
 }
