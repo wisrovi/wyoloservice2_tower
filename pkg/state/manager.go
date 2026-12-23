@@ -41,8 +41,9 @@ func NewManager(cfg config.TowerConfig, stateDir string) *Manager {
 		notifiedRec:  make(map[string]bool),
 		notifiedDone: make(map[string]bool),
 		snapshot: TowerSnapshot{
-			DiscreteMode: cfg.DiscreteMode,
-			SoundEnabled: cfg.SoundEnabled,
+			DiscreteMode:      cfg.DiscreteMode,
+			SoundEnabled:      cfg.SoundEnabled,
+			DemoButtonVisible: cfg.ShowDemoButton(),
 		},
 	}
 	m.loadPersisted()
@@ -94,6 +95,7 @@ func (m *Manager) UpdateConfig(cfg config.TowerConfig) {
 	m.mlf.SetBaseURL(cfg.BaseMLflowURL())
 	m.snapshot.DiscreteMode = cfg.DiscreteMode
 	m.snapshot.SoundEnabled = cfg.SoundEnabled
+	m.snapshot.DemoButtonVisible = cfg.ShowDemoButton()
 	m.broadcastLocked()
 	m.mu.Unlock()
 }
@@ -173,7 +175,7 @@ func (m *Manager) RefreshOnce(ctx context.Context) {
 	m.mu.Unlock()
 
 	for _, b := range buildings {
-		if b.Phase == PhaseCompleted || b.Phase == PhaseFailed {
+		if b.Phase == PhaseCompleted || b.Phase == PhaseFailed || strings.HasPrefix(b.StudyID, "demo-") {
 			continue
 		}
 		sCtx, sCancel := context.WithTimeout(ctx, 6*time.Second)
@@ -236,13 +238,26 @@ func (m *Manager) mergeStudy(ctx context.Context, prev BuildingSnapshot, st clie
 		b.WorkerHost = st.ActiveWorker
 	}
 
-	// Detect trial transition when K8s API omits completed_trials but switches MLflowRunID
-	if st.MLflowRunID != "" && prev.MLflowRunID != "" && st.MLflowRunID != prev.MLflowRunID {
+	// Detect trial transition accurately using ActiveTrial.TrialID (not just MLflowRunID,
+	// because Control Server may expose a prior study's MLflowRunID before the new trial creates its own run).
+	newTrialID := ""
+	if st.ActiveTrial != nil {
+		newTrialID = st.ActiveTrial.TrialID
+	}
+	trialChanged := newTrialID != "" && prev.ActiveTrialID != "" && newTrialID != prev.ActiveTrialID
+	runChangedWithoutTrialID := newTrialID == "" && prev.ActiveTrialID == "" && st.MLflowRunID != "" && prev.MLflowRunID != "" && st.MLflowRunID != prev.MLflowRunID
+	if trialChanged || runChangedWithoutTrialID {
 		if b.CompletedTrials+1 < max(1, b.TotalTrials) {
 			b.CompletedTrials++
 		}
 		b.ActiveEpoch = 0
 		b.Artifacts = ArtifactsMap{}
+	} else if st.MLflowRunID != "" && prev.MLflowRunID != "" && st.MLflowRunID != prev.MLflowRunID {
+		// Same trial just initialized its real MLflow run: clear stale artifacts without advancing floor.
+		b.Artifacts = ArtifactsMap{}
+	}
+	if newTrialID != "" {
+		b.ActiveTrialID = newTrialID
 	}
 
 	b.MLflowURL = nonEmpty(st.MLflowURL, b.MLflowURL)
@@ -307,6 +322,9 @@ func (m *Manager) mergeStudy(ctx context.Context, prev BuildingSnapshot, st clie
 	}
 
 	b.Phase = resolvePhase(st, b)
+	if b.Phase == PhaseCompleted && b.TotalTrials > 0 && b.CompletedTrials < b.TotalTrials {
+		b.CompletedTrials = b.TotalTrials
+	}
 	if b.Phase != PhaseQueued {
 		b.OrderTruck.Active = false
 	}
@@ -316,7 +334,7 @@ func (m *Manager) mergeStudy(ctx context.Context, prev BuildingSnapshot, st clie
 	if b.MLflowExpID != "" {
 		if runs := m.mlf.GetStudyTrialRuns(ctx, b.MLflowExpID, b.StudyName); len(runs) > 0 {
 			for i := range b.Floors {
-				if i < len(runs) {
+				if i < len(runs) && (b.Floors[i].RunID == "" || b.Floors[i].RunID == runs[i].RunID) && b.Floors[i].Phase != PhaseQueued {
 					r := runs[i]
 					if r.RunID != "" {
 						b.Floors[i].RunID = r.RunID
@@ -385,6 +403,8 @@ func (m *Manager) fetchArtifacts(ctx context.Context, runID string, cur Artifact
 			switch {
 			case base == "eda.pdf":
 				out.EdaPDF = f.Path
+			case base == "eda.html":
+				out.EdaHTML = f.Path
 			case base == "eda.docx":
 				out.EdaDOCX = f.Path
 			case base == "eda.json":
@@ -395,6 +415,8 @@ func (m *Manager) fetchArtifacts(ctx context.Context, runID string, cur Artifact
 				out.CleanDatasetPy = f.Path
 			case base == "config_train.yaml":
 				out.ConfigTrainYAML = f.Path
+			case base == "report.html":
+				out.TrainReportHTML = f.Path
 			case strings.HasSuffix(base, "_report.pdf"):
 				out.TrainReportPDF = f.Path
 			case strings.HasSuffix(base, "_report.docx"):
@@ -448,10 +470,13 @@ func ParseEdaVerdict(raw string) string {
 
 func resolvePhase(st client.StudyResponse, b BuildingSnapshot) Phase {
 	upper := strings.ToUpper(st.State)
-	if upper == "FAILED" || upper == "FAILURE" || upper == "REVOKED" {
+	cfgStatus := strings.ToUpper(st.Config.Status)
+	if upper == "FAILED" || upper == "FAILURE" || upper == "REVOKED" || cfgStatus == "FAILED" {
 		return PhaseFailed
 	}
-	if upper == "COMPLETED" || upper == "SUCCESS" || st.Ready {
+	studyDone := cfgStatus == "COMPLETED" || upper == "COMPLETED" ||
+		((upper == "SUCCESS" || st.Ready) && (b.TotalTrials <= 1 || b.CompletedTrials >= b.TotalTrials))
+	if st.ActiveTrial == nil && studyDone {
 		return PhaseCompleted
 	}
 	if upper == "PENDING" || upper == "QUEUED" {
