@@ -1,17 +1,17 @@
 {
-  "version": "0.2.7",
-  "generated_at": "2026-12-21T10:02:00Z",
+  "version": "0.2.17",
+  "generated_at": "2026-12-23T14:38:00Z",
   "platforms": {
     "linux-x64": {
       "filename": "wtower-linux-x64",
-      "size": 20062360,
-      "sha256": "e91a821eb1df8d106996e62057a77916b9ce3e55164bacacb62b6cbf92950306",
+      "size": 20107416,
+      "sha256": "427c45a5f8bb53e1bf8ab844fe641a73b4376de2d591c57c132b66cfa6dc2c92",
       "url": "https://wyoloservice2-tower-cdn.wisrovi-rodriguez.workers.dev/wtower-linux-x64"
     },
     "win-x64": {
       "filename": "wtower-win-x64.exe",
-      "size": 20663808,
-      "sha256": "154bcdfa33a4eaf392310c8c6896d88109f0d8b26daaf55027ff8812988395e7",
+      "size": 20715008,
+      "sha256": "ce2e1434c2cf2ae038055135077948c1a808c7a9acc5589a11bb520ce0255f47",
       "url": "https://wyoloservice2-tower-cdn.wisrovi-rodriguez.workers.dev/wtower-win-x64.exe"
     }
   }
