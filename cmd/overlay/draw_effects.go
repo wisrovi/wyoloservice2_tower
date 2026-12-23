@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
@@ -130,48 +131,57 @@ func (g *OverlayApp) drawCombinedRooftop(screen *ebiten.Image, active *state.Bui
 	ry := roofY + dropOffset
 
 	// 3D Isometric Helipad Rooftop matching floor_done.png's exact perspective
+	var dh float32 = 99.69
 	if g.rooftopImg != nil {
 		bw, bh := g.rooftopImg.Bounds().Dx(), g.rooftopImg.Bounds().Dy()
 		if bw > 0 && bh > 0 {
 			scale := float64(bldW) / float64(bw)
-			dh := float32(float64(bh) * scale)
+			dh = float32(float64(bh) * scale)
 			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
 			op.GeoM.Scale(scale, scale)
-			op.GeoM.Translate(float64(bldX), float64(ry-dh+34))
+			op.GeoM.Translate(float64(bldX), float64(ry-dh+10))
 			screen.DrawImage(g.rooftopImg, op)
 		}
 	}
 
-	// Clean headquarters sign bar resting above the helipad crown
-	fillRoundedRect(screen, bldX+32, ry-62, bldW-64, 28, 8, color.RGBA{15, 23, 42, 235})
-	vector.StrokeLine(screen, bldX+36, ry-62, bldX+bldW-36, ry-62, 1.5, color.RGBA{56, 189, 248, 190}, true)
+	// Grounded Avengers-style illuminated neon marquee anchored to the rooftop parapet (left of antenna)
+	signX := bldX + 18
+	signW := float32(126)
+	signY := ry - 72
+	parapetY := ry - 42
+	postCol := color.RGBA{100, 116, 139, 240}
+	vector.StrokeLine(screen, signX+16, parapetY, signX+16, signY+24, 2.2, postCol, true)
+	vector.StrokeLine(screen, signX+signW-16, parapetY, signX+signW-16, signY+24, 2.2, postCol, true)
 
-	if g.flagCorpSheetImg != nil {
-		flagFrame := int(g.elapsed * 5.0)
-		drawSpriteFrame(screen, g.flagCorpSheetImg, flagFrame, 4, bldX+6, ry-68, 30, false)
-	}
-
-	satX, satY := bldX+bldW-58, ry-46
-	ring := float32(math.Mod(g.elapsed*12.0, 10.0))
-	alpha := uint8(maxInt(0, 185-int(ring*18)))
-	vector.StrokeCircle(screen, satX, satY, 2.5+ring, 1.3, color.RGBA{52, 211, 153, alpha}, true)
+	pulse := uint8(160 + 85*(0.5+0.5*math.Sin(g.elapsed*3.2)))
+	fillRoundedRect(screen, signX-1, signY-1, signW+2, 26, 7, color.RGBA{56, 189, 248, pulse})
+	fillRoundedRect(screen, signX, signY, signW, 24, 6, color.RGBA{15, 23, 42, 242})
+	vector.StrokeLine(screen, signX+6, signY+2, signX+signW-6, signY+2, 1.4, color.RGBA{125, 211, 252, pulse}, true)
 
 	if g.nfIcon != nil {
 		op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
 		bw, bh := g.nfIcon.Bounds().Dx(), g.nfIcon.Bounds().Dy()
-		scale := 22.0 / float64(maxInt(bw, bh))
+		scale := 18.0 / float64(maxInt(bw, bh))
 		op.GeoM.Scale(scale, scale)
-		op.GeoM.Translate(float64(bldX+38), float64(ry-59))
+		op.GeoM.Translate(float64(signX+5), float64(signY+3))
 		screen.DrawImage(g.nfIcon, op)
 	}
-	projName := active.StudyName
-	if len(projName) > 14 {
-		projName = projName[:13] + "…"
+	projName := strings.ToUpper(active.StudyName)
+	projName = strings.TrimPrefix(projName, "[DEMO] ")
+	if len(projName) > 13 {
+		projName = projName[:12] + "…"
 	}
-	g.drawText(screen, projName, float64(bldX+64), float64(ry-52), 9.2, colText)
+	g.drawText(screen, projName, float64(signX+27), float64(signY+7), 8.8, color.RGBA{224, 242, 254, 255})
+
+	// Telemetry beacon pulse aligned to the green antenna tip on the right side (unobstructed)
+	satX := bldX + bldW*0.731
+	satY := ry - dh + 10 + dh*0.215
+	ring := float32(math.Mod(g.elapsed*14.0, 14.0))
+	alpha := uint8(maxInt(0, 210-int(ring*14)))
+	vector.StrokeCircle(screen, satX, satY, 3.0+ring, 1.5, color.RGBA{52, 211, 153, alpha}, true)
 
 	if active.NewRecord && g.vipBadgeImg != nil {
-		drawSprite(screen, g.vipBadgeImg, bldX+bldW/2-15, ry-84, 30)
+		drawSprite(screen, g.vipBadgeImg, signX+signW/2-14, signY-26, 28)
 	}
 }
 
@@ -184,10 +194,10 @@ func (g *OverlayApp) drawFloorLifeOverlays(screen *ebiten.Image, b *state.Buildi
 			// Smooth ambient office lighting across vertical bays
 			for i := 0; i < 3; i++ {
 				phase := 0.5 + 0.5*math.Sin(g.elapsed*0.85+float64(fl.TrialNumber*3+i*2))
-				wx := x + 16 + float32(i*56)
-				wy := y + 10
+				wx := x + 22 + float32(i*52)
+				wy := y + 2
 				a := uint8(14 + phase*36)
-				fillRoundedRect(screen, wx, wy, 48, 34, 2, color.RGBA{254, 240, 138, a})
+				fillRoundedRect(screen, wx, wy, 44, 22, 2, color.RGBA{254, 240, 138, a})
 			}
 			// 2 office people walking leisurely (15-18s per crossing) strictly inside the 3D glass walls
 			pad := float32(48)
