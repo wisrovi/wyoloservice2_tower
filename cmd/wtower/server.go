@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -49,6 +51,8 @@ func (s *TowerServer) Handler() http.Handler {
 	mux.HandleFunc("/watch", s.handleWatch)
 	mux.HandleFunc("/config", s.handleConfig)
 	mux.HandleFunc("/cancel", s.handleCancel)
+	mux.HandleFunc("/demo/step", s.handleDemoStep)
+	mux.HandleFunc("/artifact/view", s.handleArtifactView)
 	mux.HandleFunc("/shutdown", s.handleShutdown)
 	mux.HandleFunc("/ws", s.handleWS)
 	return mux
@@ -186,6 +190,82 @@ func (s *TowerServer) handleCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "cancelled", "study_id": body.StudyID})
+}
+
+func (s *TowerServer) handleDemoStep(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	action := r.URL.Query().Get("action")
+	jump := r.URL.Query().Get("jump")
+	var snap state.TowerSnapshot
+	if action == "reset" {
+		snap = s.mgr.ResetDemo()
+	} else {
+		snap = s.mgr.StepDemo(jump)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"demo_active": snap.DemoActive,
+		"demo_step":   snap.DemoStep,
+		"demo_label":  snap.DemoLabel,
+	})
+}
+
+func (s *TowerServer) handleArtifactView(w http.ResponseWriter, r *http.Request) {
+	runID := strings.TrimSpace(r.URL.Query().Get("run_id"))
+	artPath := strings.TrimSpace(r.URL.Query().Get("path"))
+	if runID == "" || artPath == "" {
+		http.Error(w, "run_id and path required", http.StatusBadRequest)
+		return
+	}
+	base := strings.TrimRight(strings.TrimSpace(r.URL.Query().Get("base")), "/")
+	if base == "" {
+		base = s.cfg.BaseMLflowURL()
+	}
+	target := base + "/get-artifact?path=" + url.QueryEscape(artPath) + "&run_uuid=" + url.QueryEscape(runID)
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	resp, err := (&http.Client{Timeout: 25 * time.Second}).Do(req)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		http.Error(w, "mlflow artifact fetch failed", resp.StatusCode)
+		return
+	}
+	fname := filepath.Base(artPath)
+	ext := strings.ToLower(filepath.Ext(fname))
+	disp := "inline"
+	ctype := resp.Header.Get("Content-Type")
+	switch ext {
+	case ".pdf":
+		ctype = "application/pdf"
+	case ".html", ".htm":
+		ctype = "text/html; charset=utf-8"
+	case ".yaml", ".yml", ".py", ".json", ".txt", ".log", ".csv":
+		ctype = "text/plain; charset=utf-8"
+	case ".png":
+		ctype = "image/png"
+	case ".jpg", ".jpeg":
+		ctype = "image/jpeg"
+	default:
+		disp = "attachment"
+		if ctype == "" {
+			ctype = "application/octet-stream"
+		}
+	}
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Content-Disposition", disp+`; filename="`+fname+`"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, resp.Body)
 }
 
 func (s *TowerServer) handleShutdown(w http.ResponseWriter, r *http.Request) {
