@@ -15,10 +15,11 @@ import (
 )
 
 type hitRect struct {
-	id     string
-	x, y   float32
-	w, h   float32
-	action func()
+	id          string
+	x, y        float32
+	w, h        float32
+	action      func()
+	rightAction func()
 }
 
 type confettiDot struct {
@@ -44,6 +45,10 @@ var (
 
 func (g *OverlayApp) addHit(id string, x, y, w, h float32, fn func()) {
 	g.hits = append(g.hits, hitRect{id: id, x: x, y: y, w: w, h: h, action: fn})
+}
+
+func (g *OverlayApp) addHitWithRight(id string, x, y, w, h float32, fn, rightFn func()) {
+	g.hits = append(g.hits, hitRect{id: id, x: x, y: y, w: w, h: h, action: fn, rightAction: rightFn})
 }
 
 func (g *OverlayApp) checkHoverTip(x, y, w, h float32, tip string) {
@@ -161,8 +166,13 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 		g.addHit("train_idle", bx+42, by, 92, 36, func() {
 			go g.pickAndSubmitYAML()
 		})
+		if snap.DemoButtonVisible {
+			g.drawDemoHammerControl(screen, snap, bx-42, by+2)
+		}
 		if g.menu != nil {
 			g.drawFloatingMenu(screen)
+		} else if g.hoverTip != "" {
+			g.drawHoverTooltip(screen)
 		}
 		return
 	}
@@ -182,7 +192,7 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 	if visibleFloors > 5 {
 		visibleFloors = 5
 	}
-	floorH := float32(52)
+	floorH := float32(34)
 
 	// Base drag hit-rect for the site silhouette (added first so floor/menu buttons take priority)
 	siteTop := baseY - float32(visibleFloors)*floorH - 80
@@ -190,6 +200,26 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 		siteTop = 6
 	}
 	g.addHit("site_body", bldX-14, siteTop, bldW+28, baseY-siteTop+18, func() {})
+
+	// Auto-scroll the 5-floor elevator viewport to follow the active/highest floor as the tower grows.
+	topActiveIdx := 0
+	for i, fl := range active.Floors {
+		if fl.Phase != state.PhaseQueued {
+			topActiveIdx = i
+		}
+	}
+	if active.Phase == state.PhaseCompleted && len(active.Floors) > 0 {
+		topActiveIdx = len(active.Floors) - 1
+	}
+	if active.StudyID != g.lastAutoStudy || topActiveIdx != g.lastAutoFloor {
+		g.lastAutoStudy = active.StudyID
+		g.lastAutoFloor = topActiveIdx
+		if len(active.Floors) > visibleFloors {
+			g.floorOffset = maxInt(0, topActiveIdx-visibleFloors+1)
+		} else {
+			g.floorOffset = 0
+		}
+	}
 
 	// Draw floors bottom-up flush (0 gap) so vertical corner piers & mullions form a continuous tower
 	startIdx := g.floorOffset
@@ -204,7 +234,8 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 		fi := startIdx + vi
 		if fi > 0 {
 			prevKey := fmt.Sprintf("%s:%d", active.StudyID, active.Floors[fi-1].TrialNumber)
-			if active.Floors[fi-1].Phase != state.PhaseCompleted || g.floorAnim[prevKey] < 0.99 {
+			prevPh := active.Floors[fi-1].Phase
+			if (prevPh != state.PhaseCompleted && prevPh != state.PhaseFailed) || (prevPh == state.PhaseCompleted && g.floorAnim[prevKey] < 0.99) {
 				break
 			}
 		}
@@ -222,24 +253,45 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 
 	roofY := baseY - float32(builtHeight)*floorH
 
-	// Sleek modern elevator shaft (▲ / ▼) when > 5 trials
+	// Sleek modern elevator shaft (▲ / ▼) on the left side when > 5 trials (clear of crane mast)
 	if len(active.Floors) > 5 {
-		lx := bldX + bldW + 6
+		lx := bldX - 24
+		if lx < 4 {
+			lx = 4
+		}
 		shaftH := float32(visibleFloors)*floorH - 4
-		fillRoundedRect(screen, lx+6, roofY+18, 2, shaftH-36, 1, colSurface)
+		fillRoundedRect(screen, lx+9, roofY+22, 2, shaftH-44, 1, colSurface)
 
-		fillRoundedRect(screen, lx, roofY, 16, 16, 5, colGlass)
-		g.drawText(screen, "▲", float64(lx+3.5), float64(roofY+2), 8.5, colCyan)
-		g.addHit("lift_up", lx, roofY, 16, 16, func() { g.scrollFloors(1, len(active.Floors)) })
+		canUp := startIdx < len(active.Floors)-visibleFloors
+		canDn := startIdx > 0
+		upCol := colCyan
+		if !canUp {
+			upCol = colMuted
+		}
+		dnCol := colCyan
+		if !canDn {
+			dnCol = colMuted
+		}
 
-		dnY := baseY - 20
-		fillRoundedRect(screen, lx, dnY, 16, 16, 5, colGlass)
-		g.drawText(screen, "▼", float64(lx+3.5), float64(dnY+2), 8.5, colCyan)
-		g.addHit("lift_dn", lx, dnY, 16, 16, func() { g.scrollFloors(-1, len(active.Floors)) })
+		fillRoundedRect(screen, lx, roofY, 20, 20, 6, colGlass)
+		g.drawText(screen, "▲", float64(lx+5.5), float64(roofY+4), 9.5, upCol)
+		g.checkHoverTip(lx, roofY, 20, 20, "Subir por el ascensor")
+		g.addHit("lift_up", lx, roofY, 20, 20, func() { g.scrollFloors(1, len(active.Floors)) })
+
+		midY := roofY + shaftH/2 - 8
+		rngTxt := fmt.Sprintf("%d-%d", startIdx+1, startIdx+builtHeight)
+		fillRoundedRect(screen, lx-2, midY, 24, 15, 6, colDarkSlate)
+		g.drawText(screen, rngTxt, float64(lx+2), float64(midY+3), 7.8, colText)
+
+		dnY := baseY - 22
+		fillRoundedRect(screen, lx, dnY, 20, 20, 6, colGlass)
+		g.drawText(screen, "▼", float64(lx+5.5), float64(dnY+4), 9.5, dnCol)
+		g.checkHoverTip(lx, dnY, 20, 20, "Bajar por el ascensor")
+		g.addHit("lift_dn", lx, dnY, 20, 20, func() { g.scrollFloors(-1, len(active.Floors)) })
 	}
 
 	// Rooftop: Ground-anchored 2.5D Tower Crane + Continuous Scaffold until ALL floors finish
-	allFloorsAnimDone := active.Phase == state.PhaseCompleted
+	allFloorsAnimDone := active.Phase == state.PhaseCompleted && startIdx+builtHeight >= len(active.Floors)
 	if allFloorsAnimDone && len(active.Floors) > 0 {
 		lastKey := fmt.Sprintf("%s:%d", active.StudyID, active.Floors[len(active.Floors)-1].TrialNumber)
 		if g.floorAnim[lastKey] < 0.99 {
@@ -394,35 +446,93 @@ func (g *OverlayApp) DrawScene(screen *ebiten.Image) {
 		}
 	}
 
-	// Subtle celebratory particles when inaugurated
+	// Subtle celebratory particles across the entire overlay canvas for 30s when inaugurated
 	for _, c := range g.confetti {
-		if c.y >= float64(lblY) && c.y <= float64(baseY) {
-			vector.DrawFilledCircle(screen, float32(c.x), float32(c.y), 2.2, c.col, true)
-		}
+		vector.DrawFilledCircle(screen, float32(c.x), float32(c.y), 2.4, c.col, true)
+	}
+
+	if snap.DemoButtonVisible {
+		g.drawDemoHammerControl(screen, snap, bldX+bldW+10, btnY-4)
 	}
 
 	if g.menu != nil {
 		g.drawFloatingMenu(screen)
-	} else if g.hoverTip != "" {
-		cx, cy := ebiten.CursorPosition()
-		tw := float32(len(g.hoverTip)*5 + 16)
+	} else if g.toastText != "" && g.elapsed < g.toastUntil {
+		tw := float32(len(g.toastText)*5 + 20)
 		if tw > float32(g.screenW-16) {
 			tw = float32(g.screenW - 16)
 		}
-		tx := float32(cx) - tw/2
-		if tx < 6 {
-			tx = 6
-		}
-		if tx+tw > float32(g.screenW-6) {
-			tx = float32(g.screenW) - tw - 6
-		}
-		ty := float32(cy) - 24
-		if ty < 6 {
-			ty = float32(cy) + 14
-		}
-		fillRoundedRect(screen, tx, ty, tw, 18, 6, colDarkSlate)
-		g.drawText(screen, g.hoverTip, float64(tx+7), float64(ty+4), 8.5, colText)
+		tx := (float32(g.screenW) - tw) / 2
+		fillRoundedRect(screen, tx, 8, tw, 20, 8, colEmerald)
+		g.drawText(screen, g.toastText, float64(tx+8), 13, 8.5, colDarkSlate)
+	} else if g.hoverTip != "" {
+		g.drawHoverTooltip(screen)
 	}
+}
+
+func (g *OverlayApp) drawHoverTooltip(screen *ebiten.Image) {
+	cx, cy := ebiten.CursorPosition()
+	tw := float32(len(g.hoverTip)*5 + 16)
+	if tw > float32(g.screenW-16) {
+		tw = float32(g.screenW - 16)
+	}
+	tx := float32(cx) - tw/2
+	if tx < 6 {
+		tx = 6
+	}
+	if tx+tw > float32(g.screenW-6) {
+		tx = float32(g.screenW) - tw - 6
+	}
+	ty := float32(cy) - 24
+	if ty < 6 {
+		ty = float32(cy) + 14
+	}
+	fillRoundedRect(screen, tx, ty, tw, 18, 6, colDarkSlate)
+	g.drawText(screen, g.hoverTip, float64(tx+7), float64(ty+4), 8.5, colText)
+}
+
+func (g *OverlayApp) drawDemoHammerControl(screen *ebiten.Image, snap state.TowerSnapshot, x, y float32) {
+	const sz = float32(32)
+	if x+sz > float32(g.screenW)-6 {
+		x = float32(g.screenW) - sz - 6
+	}
+	if x < 6 {
+		x = 6
+	}
+	bg := colGlass
+	if snap.DemoActive {
+		bg = color.RGBA{45, 32, 12, 210}
+	}
+	fillRoundedRect(screen, x+1, y+2, sz, sz, 10, colShadow)
+	fillRoundedRect(screen, x, y, sz, sz, 10, bg)
+	if g.hammerDemoImg != nil {
+		drawSprite(screen, g.hammerDemoImg, x+4, y+4, sz-8)
+	} else {
+		g.drawText(screen, "🔨", float64(x+9), float64(y+8), 13, colAmber)
+	}
+	tip := "Simulador 7x10 · Izq: +1 paso | Der: +1 piso"
+	if snap.DemoActive && snap.DemoLabel != "" {
+		tip = "[DEMO] " + snap.DemoLabel + " · Izq: +1 paso | Der: +1 piso"
+		badge := snap.DemoLabel
+		if len(badge) > 10 {
+			badge = badge[:10]
+		}
+		bw := float32(len(badge)*5 + 8)
+		fillRoundedRect(screen, x+sz/2-bw/2, y-13, bw, 12, 5, colAmber)
+		g.drawText(screen, badge, float64(x+sz/2-bw/2+4), float64(y-12), 7.5, colDarkSlate)
+
+		rx := x + sz - 10
+		ry := y - 2
+		fillRoundedRect(screen, rx, ry, 14, 14, 7, colCrimson)
+		g.drawText(screen, "x", float64(rx+4.5), float64(ry+1), 8.5, colText)
+		g.checkHoverTip(rx, ry, 14, 14, "Salir del Simulador 7x10")
+		g.addHit("demo_reset", rx, ry, 14, 14, func() { go g.resetDemo() })
+	}
+	g.checkHoverTip(x, y, sz, sz, tip)
+	g.addHitWithRight("demo_hammer", x, y, sz, sz,
+		func() { go g.stepDemo("") },
+		func() { go g.stepDemo("floor") },
+	)
 }
 
 func (g *OverlayApp) drawFloor(screen *ebiten.Image, b *state.BuildingSnapshot, fl state.FloorState, x, y, w, h float32) {
