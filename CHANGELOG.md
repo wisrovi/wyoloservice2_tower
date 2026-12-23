@@ -2,6 +2,55 @@
 
 All notable changes to `wyoloservice2_tower` will be documented in this file.
 
+## [0.2.17] - 2026-12-23
+### Added
+- Added `/artifact/view` local proxy in `cmd/wtower/server.go` serving MLflow `.pdf`, `.html`, `.yaml`, `.py`, and `.json` artifacts with `Content-Disposition: inline` so briefcase links open directly in the browser instead of forcing file downloads.
+- Added `TrainReportHTML` (`report.html`) and `EdaHTML` (`eda.html`) discovery in `pkg/state/manager.go`, plus `.docx` and inference script links per floor.
+### Fixed
+- Fixed per-floor `Abrir Run en MLflow` link to target each floor's own `fl.RunID` instead of the building-level URL, and isolated per-floor artifact fallbacks.
+- Fixed Linux `Copiar Study ID` clipboard copy (`python3` tkinter background X11 clipboard holder fallback when `xclip`/`wl-copy`/`xsel` are absent) and added an on-screen confirmation toast.
+
+## [0.2.16] - 2026-12-23
+### Fixed
+- Prevented multi-trial studies (`TotalTrials > 1`) from prematurely transitioning to `PhaseCompleted` (and halting polling) on transient `SUCCESS`/`ready=true` states between trials while `completed_trials < total_trials` or `active_trial != nil`.
+
+## [0.2.15] - 2026-12-23
+### Fixed
+- Adjusted `drawCombinedRooftop` vertical offset (`ry - dh + 10`) in `cmd/overlay/draw_effects.go` to match `floorH = 34`, preventing the helipad from covering the top floor's glass windows.
+
+## [0.2.14] - 2026-12-23
+### Fixed
+- Tracked `ActiveTrialID` (`active_trial.trial_id`) in `mergeStudy` so switching `MLflowRunID` from a prior run to the new trial's run no longer falsely increments `CompletedTrials` or jumps prematurely to Floor 2 mid-trial.
+- Prevented `GetStudyTrialRuns` from populating queued floors with historical runs from earlier studies of the same name.
+
+## [0.2.13] - 2026-12-23
+### Changed
+- Removed the rectangular color patch behind the rooftop emblem in `rooftop_combined.png` via smooth neighbor inpainting + transparent icon extraction.
+- Replaced the floating rooftop flag with a grounded Avengers-style illuminated neon marquee anchored to the rooftop parapet, leaving the right-side antenna beacon pulse unobstructed.
+- Extended inauguration confetti to 30 seconds across the entire overlay canvas.
+
+## [0.2.12] - 2026-12-23
+### Changed
+- Replaced the `H` helipad marking in `rooftop_combined.png` with the isometric NeuralForge project emblem.
+- Moved the multi-floor elevator controls (`▲` / `▼` + visible range indicator) to the left side of the building (clear of the crane mast) and added mouse-wheel scrolling support.
+
+## [0.2.11] - 2026-12-23
+### Fixed
+- Adjusted `floorH` from `52` to `34` in `cmd/overlay/draw_scene.go` to match the true vertical wall height of `floor_done.png` / `floor_iso_sheet.png` at `bldW=216`, eliminating the floating air gaps between stacked floors.
+
+## [0.2.10] - 2026-12-23
+### Fixed
+- Added automatic elevator viewport tracking (`floorOffset`) in `cmd/overlay/draw_scene.go` when buildings exceed 5 floors, so floors 6+ and the completed rooftop VIP helipad render and animate automatically without requiring manual elevator scrolling.
+
+## [0.2.9] - 2026-12-23
+### Added
+- Added a permanent 7-trial × 10-epoch interactive step-by-step sandbox emulator (`POST /demo/step` with `?jump=floor` and `?action=reset`) in `pkg/state/demo.go` and `cmd/wtower/server.go`.
+- Added a 3D construction hammer button (`hammer_demo.png`) in `cmd/overlay` with left-click (+1 step/epoch), right-click (+1 floor/phase jump), live progress badge, and one-click reset, controllable via `demoButtonVisible` in `tower_config.json` without disabling the underlying API.
+
+## [0.2.8] - 2026-12-23
+### Fixed
+- Added `config.status` (`completed` / `failed`) fallback in `resolvePhase` and `CompletedTrials` normalization in `mergeStudy` so completed single-trial and multi-trial studies transition cleanly to `PhaseCompleted` and record in `skyline` even when the Control Server leaves root `state` as `STARTED` / `ready: false`.
+
 ## [0.2.7] - 2026-12-22
 ### Fixed
 - Replaced dual-sprite cropping during floor construction with a unified 10-stage 3D isometric sprite sheet (`floor_iso_sheet.png`) built directly from `floor_done.png`'s geometry, eliminating visual sprite mixing and showing clean bay-by-bay 3D progress as epochs advance.
