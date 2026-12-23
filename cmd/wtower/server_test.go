@@ -58,3 +58,30 @@ func TestTowerServerTrainAndWatch(t *testing.T) {
 		t.Fatalf("expected building st-999 with active order truck, got %+v", snap.Buildings)
 	}
 }
+
+// TestArtifactViewInlineHeaders verifies /artifact/view proxies MLflow files with inline disposition for PDF/HTML.
+func TestArtifactViewInlineHeaders(t *testing.T) {
+	mockMLflow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Disposition", "attachment; filename=eda.pdf")
+		_, _ = w.Write([]byte("%PDF-1.4 mock"))
+	}))
+	defer mockMLflow.Close()
+
+	cfg := config.DefaultConfig()
+	mgr := state.NewManager(cfg, t.TempDir())
+	srv := NewTowerServer(mgr, client.NewNeuralForgeClient(cfg.BaseControlURL()), "", cfg)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	res, err := http.Get(ts.URL + "/artifact/view?run_id=r1&path=extras/report/eda.pdf&base=" + url.QueryEscape(mockMLflow.URL))
+	if err != nil {
+		t.Fatalf("/artifact/view failed: %v", err)
+	}
+	defer res.Body.Close()
+	if res.Header.Get("Content-Type") != "application/pdf" {
+		t.Fatalf("expected application/pdf, got %q", res.Header.Get("Content-Type"))
+	}
+	if got := res.Header.Get("Content-Disposition"); got != `inline; filename="eda.pdf"` {
+		t.Fatalf("expected inline disposition, got %q", got)
+	}
+}
