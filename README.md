@@ -31,6 +31,36 @@ bash coverage.sh
 
 ## Changelog
 
+### Version 0.2.17 - 2026-12-23
+- Added inline `/artifact/view` proxy so briefcase links (`Informe PDF`, `Informe Web`, `EDA`, `config_train.yaml`, `inferencia`) open directly in the browser, fixed per-floor MLflow run links, and fixed Linux `Copiar Study ID` clipboard copy with visual toast feedback.
+
+### Version 0.2.16 - 2026-12-23
+- Prevented multi-trial studies from falsely completing between trials when `completed_trials < total_trials` or `active_trial` is still present.
+
+### Version 0.2.15 - 2026-12-23
+- Fixed rooftop helipad vertical alignment (`ry - dh + 10`) so the top floor's glass facade remains 100% visible beneath the crown.
+
+### Version 0.2.14 - 2026-12-23
+- Fixed premature floor jump when `mlflow_run_id` updates on the same `active_trial.trial_id`, ensuring real-time epoch progress stays on the active floor until the trial actually completes.
+
+### Version 0.2.13 - 2026-12-23
+- Cleaned rooftop emblem transparency (no background patch), replaced the floating flag with a grounded Avengers-style neon project marquee, aligned the unobstructed antenna pulse, and extended celebration confetti to 30 seconds across the full overlay.
+
+### Version 0.2.12 - 2026-12-23
+- Replaced the rooftop helipad `H` with the isometric NeuralForge project emblem, moved the elevator (`▲`/`▼` + floor range badge) to the unobstructed left side, and added mouse-wheel floor scrolling.
+
+### Version 0.2.11 - 2026-12-23
+- Fixed stacked floor spacing (`floorH = 34`) to match the 3D isometric floor sprite wall height so multi-floor buildings connect flush without floating gaps.
+
+### Version 0.2.10 - 2026-12-23
+- Fixed multi-floor (>5 trials) auto-scrolling in `cmd/overlay/draw_scene.go` so floors 6+ and the completed rooftop VIP helipad appear automatically as the tower grows.
+
+### Version 0.2.9 - 2026-12-23
+- Added a permanent 7-trial × 10-epoch step-by-step sandbox emulator (`POST /demo/step`) with a 3D hammer button (`hammer_demo.png`) supporting left-click (+1 step/epoch), right-click (jump floor/phase), and `demoButtonVisible` visibility toggle.
+
+### Version 0.2.8 - 2026-12-23
+- Fixed `resolvePhase` and `mergeStudy` to recognize `config.status` (`completed` / `failed`) as a completion/failure fallback when Control Server leaves root `state` as `STARTED`, ensuring floor 1 and skyline transitions finish reliably.
+
 ### Version 0.2.7 - 2026-12-22
 - Unified floor construction into a single 10-stage 3D isometric sprite sheet (`floor_iso_sheet.png`) derived directly from `floor_done.png`, eliminating mixed sprite artifacts.
 
