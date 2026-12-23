@@ -62,12 +62,16 @@ type OverlayApp struct {
 	pressLocalY   int
 	didDrag       bool
 	wasClicking   bool
+	wasRightClicking bool
 	mousePassthrough bool
 	hits          []hitRect
 	menu          *floatingMenu
 	floorOffset   int
+	lastAutoStudy string
+	lastAutoFloor int
 	elapsed       float64
 	confetti      []confettiDot
+	confettiUntil float64
 	lastPhase     state.Phase
 	fontSource    *text.GoTextFaceSource
 	nfIcon        *ebiten.Image
@@ -93,10 +97,13 @@ type OverlayApp struct {
 	foundationEdaImg      *ebiten.Image
 	foundationConcreteImg *ebiten.Image
 	briefcaseImg          *ebiten.Image
+	hammerDemoImg         *ebiten.Image
 	vipBadgeImg           *ebiten.Image
 	flagErrorSheetImg     *ebiten.Image
 	flagCorpSheetImg      *ebiten.Image
 	hoverTip              string
+	toastText             string
+	toastUntil            float64
 	floorAnim             map[string]float64
 	floorLastStage        map[string]int
 	floorSparkAt          map[string]float64
@@ -161,6 +168,7 @@ func newOverlayApp(wsURL, apiBase, screenshotOut string) *OverlayApp {
 		foundationEdaImg:      loadEmbeddedImg("assets/foundation_eda.png"),
 		foundationConcreteImg: loadEmbeddedImg("assets/foundation_concrete.png"),
 		briefcaseImg:          loadEmbeddedImg("assets/briefcase.png"),
+		hammerDemoImg:         loadEmbeddedImg("assets/hammer_demo.png"),
 		vipBadgeImg:           loadEmbeddedImg("assets/vip_badge.png"),
 		flagErrorSheetImg:     loadEmbeddedImg("assets/flag_error_sheet.png"),
 		flagCorpSheetImg:      loadEmbeddedImg("assets/flag_corp_sheet.png"),
@@ -214,7 +222,8 @@ func (g *OverlayApp) applySnapshotLocked(next state.TowerSnapshot) {
 		if b.Phase == state.PhaseCompleted && g.lastPhase != state.PhaseCompleted {
 			g.sfx.PlayInaugurate(next.SoundEnabled)
 			g.inaugurateAt = g.elapsed
-			g.spawnConfettiLocked()
+			g.confettiUntil = g.elapsed + 30.0
+			g.spawnConfettiLocked(55)
 		} else if b.Phase == state.PhaseFailed && g.lastPhase != state.PhaseFailed {
 			g.sfx.PlayFloorFailed(next.SoundEnabled)
 		}
@@ -224,15 +233,14 @@ func (g *OverlayApp) applySnapshotLocked(next state.TowerSnapshot) {
 	g.snap = next
 }
 
-func (g *OverlayApp) spawnConfettiLocked() {
-	cols := []color.RGBA{colGold, colCyan, colEmerald, colPurple}
-	px, py := float64(g.plotX+165), float64(g.plotY+80)
-	for i := 0; i < 40; i++ {
+func (g *OverlayApp) spawnConfettiLocked(count int) {
+	cols := []color.RGBA{colGold, colCyan, colEmerald, colPurple, colAmber}
+	for i := 0; i < count; i++ {
 		g.confetti = append(g.confetti, confettiDot{
-			x:  px,
-			y:  py,
-			vx: (rand.Float64() - 0.5) * 180,
-			vy: -rand.Float64()*140 - 40,
+			x:   rand.Float64() * float64(g.screenW),
+			y:   rand.Float64() * 40.0,
+			vx:  (rand.Float64() - 0.5) * 90,
+			vy:  35 + rand.Float64()*75,
 			col: cols[i%len(cols)],
 		})
 	}
@@ -255,10 +263,13 @@ func (g *OverlayApp) Update() error {
 			}
 		}
 	}
+	if g.elapsed < g.confettiUntil && len(g.confetti) < 70 && g.frameCount%5 == 0 {
+		g.spawnConfettiLocked(2)
+	}
 	for i := len(g.confetti) - 1; i >= 0; i-- {
 		g.confetti[i].x += g.confetti[i].vx * dt
 		g.confetti[i].y += g.confetti[i].vy * dt
-		g.confetti[i].vy += 260 * dt
+		g.confetti[i].vy += 22 * dt
 		if g.confetti[i].y > float64(g.screenH) {
 			g.confetti = append(g.confetti[:i], g.confetti[i+1:]...)
 		}
@@ -325,6 +336,33 @@ func (g *OverlayApp) Update() error {
 		}
 	}
 	g.wasClicking = clicking
+	rightClicking := ebiten.IsMouseButtonPressed(ebiten.MouseButtonRight)
+	if !rightClicking && g.wasRightClicking && overUI {
+		for i := len(g.hits) - 1; i >= 0; i-- {
+			h := g.hits[i]
+			if h.rightAction != nil && float32(cx) >= h.x && float32(cx) <= h.x+h.w && float32(cy) >= h.y && float32(cy) <= h.y+h.h {
+				h.rightAction()
+				break
+			}
+		}
+	}
+	g.wasRightClicking = rightClicking
+	if _, wheelY := ebiten.Wheel(); wheelY != 0 && overUI {
+		snap := g.getSnapshot()
+		if len(snap.Buildings) > 0 {
+			idx := snap.ActiveIdx
+			if idx < 0 || idx >= len(snap.Buildings) {
+				idx = 0
+			}
+			if len(snap.Buildings[idx].Floors) > 5 {
+				if wheelY > 0 {
+					g.scrollFloors(1, len(snap.Buildings[idx].Floors))
+				} else {
+					g.scrollFloors(-1, len(snap.Buildings[idx].Floors))
+				}
+			}
+		}
+	}
 	return nil
 }
 
@@ -405,30 +443,46 @@ func (g *OverlayApp) openMLflowArtifact(b *state.BuildingSnapshot, runID, path s
 		return
 	}
 	base := mlflowBaseFromBuilding(b)
-	u := fmt.Sprintf("%s/get-artifact?path=%s&run_uuid=%s",
-		base, url.QueryEscape(path), url.QueryEscape(runID))
+	u := fmt.Sprintf("%s/artifact/view?run_id=%s&path=%s&base=%s",
+		g.apiBase, url.QueryEscape(runID), url.QueryEscape(path), url.QueryEscape(base))
 	openBrowserURL(u)
 }
 
-func copyTextToClipboard(text string) {
+func (g *OverlayApp) showToast(msg string) {
+	g.mu.Lock()
+	g.toastText = msg
+	g.toastUntil = g.elapsed + 2.8
+	g.mu.Unlock()
+}
+
+func copyTextToClipboard(text string) bool {
 	if text == "" {
-		return
+		return false
 	}
 	if runtime.GOOS == "windows" {
 		cmd := exec.Command("cmd", "/c", "clip")
 		cmd.Stdin = bytes.NewBufferString(text)
-		_ = cmd.Run()
-		return
+		return cmd.Run() == nil
 	}
 	for _, bin := range [][]string{{"wl-copy"}, {"xclip", "-selection", "clipboard"}, {"xsel", "--clipboard", "--input"}} {
 		if p, err := exec.LookPath(bin[0]); err == nil {
 			cmd := exec.Command(p, bin[1:]...)
 			cmd.Stdin = bytes.NewBufferString(text)
-			if cmd.Run() == nil {
-				return
+			if cmd.Start() == nil {
+				go func() { _ = cmd.Wait() }()
+				return true
 			}
 		}
 	}
+	if py, err := exec.LookPath("python3"); err == nil {
+		script := "import sys, tkinter as tk\nr = tk.Tk()\nr.withdraw()\nr.clipboard_clear()\nr.clipboard_append(sys.argv[1])\nr.update()\nr.after(60000, r.destroy)\nr.mainloop()\n"
+		cmd := exec.Command(py, "-c", script, text)
+		if cmd.Start() == nil {
+			go func() { _ = cmd.Wait() }()
+			return true
+		}
+	}
+	return false
 }
 
 func (g *OverlayApp) openFloorBriefcaseMenu(b *state.BuildingSnapshot, fl state.FloorState, x, y float32) {
@@ -436,42 +490,63 @@ func (g *OverlayApp) openFloorBriefcaseMenu(b *state.BuildingSnapshot, fl state.
 	if runID == "" {
 		runID = b.MLflowRunID
 	}
-	edaPDF := fl.Artifacts.EdaPDF
-	if edaPDF == "" {
-		edaPDF = b.Artifacts.EdaPDF
+	sameRun := fl.RunID == "" || fl.RunID == b.MLflowRunID
+	pickArt := func(floorVal, bldVal string) string {
+		if floorVal != "" {
+			return floorVal
+		}
+		if sameRun {
+			return bldVal
+		}
+		return ""
 	}
-	reportPDF := fl.Artifacts.TrainReportPDF
-	if reportPDF == "" {
-		reportPDF = b.Artifacts.TrainReportPDF
-	}
-	cfgYAML := fl.Artifacts.ConfigTrainYAML
-	if cfgYAML == "" {
-		cfgYAML = b.Artifacts.ConfigTrainYAML
+	edaPDF := pickArt(fl.Artifacts.EdaPDF, b.Artifacts.EdaPDF)
+	reportPDF := pickArt(fl.Artifacts.TrainReportPDF, b.Artifacts.TrainReportPDF)
+	reportHTML := pickArt(fl.Artifacts.TrainReportHTML, b.Artifacts.TrainReportHTML)
+	reportDOCX := pickArt(fl.Artifacts.TrainReportDOCX, b.Artifacts.TrainReportDOCX)
+	cfgYAML := pickArt(fl.Artifacts.ConfigTrainYAML, b.Artifacts.ConfigTrainYAML)
+	inferEx := fl.Artifacts.InferenceExamples
+	if len(inferEx) == 0 && sameRun {
+		inferEx = b.Artifacts.InferenceExamples
 	}
 
 	var items []menuItem
-	if edaPDF != "" && runID != "" {
-		items = append(items, menuItem{label: "Ver EDA (eda.pdf)", onClick: func() { g.openMLflowArtifact(b, runID, edaPDF) }})
-	}
 	if reportPDF != "" && runID != "" {
 		items = append(items, menuItem{label: "Ver Informe PDF", onClick: func() { g.openMLflowArtifact(b, runID, reportPDF) }})
+	}
+	if reportHTML != "" && runID != "" {
+		items = append(items, menuItem{label: "Ver Informe Web", onClick: func() { g.openMLflowArtifact(b, runID, reportHTML) }})
+	}
+	if edaPDF != "" && runID != "" {
+		items = append(items, menuItem{label: "Ver EDA (eda.pdf)", onClick: func() { g.openMLflowArtifact(b, runID, edaPDF) }})
 	}
 	if cfgYAML != "" && runID != "" {
 		items = append(items, menuItem{label: "Ver config_train.yaml", onClick: func() { g.openMLflowArtifact(b, runID, cfgYAML) }})
 	}
+	if len(inferEx) > 0 && runID != "" {
+		firstInfer := inferEx[0]
+		items = append(items, menuItem{label: "Ver inferencia (.py)", onClick: func() { g.openMLflowArtifact(b, runID, firstInfer) }})
+	}
+	if reportDOCX != "" && runID != "" {
+		items = append(items, menuItem{label: "Descargar Word (.docx)", onClick: func() { g.openMLflowArtifact(b, runID, reportDOCX) }})
+	}
 
-	mlURL := b.MLflowURL
-	if mlURL == "" {
-		base := mlflowBaseFromBuilding(b)
-		if b.MLflowExpID != "" && runID != "" {
-			mlURL = fmt.Sprintf("%s/#/experiments/%s/runs/%s", base, b.MLflowExpID, runID)
-		} else {
-			mlURL = base
-		}
+	base := mlflowBaseFromBuilding(b)
+	mlURL := base
+	if b.MLflowExpID != "" && runID != "" {
+		mlURL = fmt.Sprintf("%s/#/experiments/%s/runs/%s", base, b.MLflowExpID, runID)
+	} else if b.MLflowURL != "" {
+		mlURL = b.MLflowURL
 	}
 	items = append(items,
-		menuItem{label: "Abrir en MLflow", onClick: func() { openBrowserURL(mlURL) }},
-		menuItem{label: "Copiar Study ID", onClick: func() { copyTextToClipboard(b.StudyID) }},
+		menuItem{label: "Abrir Run en MLflow", onClick: func() { openBrowserURL(mlURL) }},
+		menuItem{label: "Copiar Study ID", onClick: func() {
+			if copyTextToClipboard(b.StudyID) {
+				g.showToast("Study ID copiado: " + b.StudyID[:min(8, len(b.StudyID))] + "...")
+			} else {
+				g.showToast("ID: " + b.StudyID)
+			}
+		}},
 		menuItem{label: "Cerrar menu", onClick: func() {}},
 	)
 	shortID := b.StudyID
@@ -566,6 +641,22 @@ func (g *OverlayApp) pickAndSubmitYAML() {
 	})
 	resp, err := http.Post(g.apiBase+"/train", "application/json", bytes.NewReader(body))
 	if err == nil && resp != nil {
+		_ = resp.Body.Close()
+	}
+}
+
+func (g *OverlayApp) stepDemo(jump string) {
+	u := g.apiBase + "/demo/step"
+	if jump != "" {
+		u += "?jump=" + jump
+	}
+	if resp, err := http.Post(u, "application/json", nil); err == nil && resp != nil {
+		_ = resp.Body.Close()
+	}
+}
+
+func (g *OverlayApp) resetDemo() {
+	if resp, err := http.Post(g.apiBase+"/demo/step?action=reset", "application/json", nil); err == nil && resp != nil {
 		_ = resp.Body.Close()
 	}
 }
